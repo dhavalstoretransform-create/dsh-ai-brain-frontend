@@ -1,18 +1,22 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth-context'
-import type { Role } from '../types'
 
 interface ProtectedRouteProps {
-  /** If given, the user needs at least one of these roles. */
-  roles?: Role[]
+  /** If given, the user needs every one of these permissions (e.g. "users.read"). */
+  permissions?: string[]
+}
+
+export interface LoginRedirectState {
+  from?: string
+  reason?: 'expired' | 'signed_out'
 }
 
 /**
  * Route guard for UX only: it hides screens the user cannot use. The backend
  * enforces every permission independently on each API call.
  */
-export function ProtectedRoute({ roles }: ProtectedRouteProps) {
-  const { state } = useAuth()
+export function ProtectedRoute({ permissions }: ProtectedRouteProps) {
+  const { state, hasPermission } = useAuth()
   const location = useLocation()
 
   if (state.status === 'loading') {
@@ -24,10 +28,11 @@ export function ProtectedRoute({ roles }: ProtectedRouteProps) {
   }
 
   if (state.status === 'anonymous') {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    const redirect: LoginRedirectState = { from: location.pathname, reason: state.reason }
+    return <Navigate to="/login" replace state={redirect} />
   }
 
-  if (roles && !roles.some((role) => state.user.roles.includes(role))) {
+  if (permissions && !hasPermission(...permissions)) {
     return (
       <section className="p-6">
         <h1 className="text-lg font-semibold text-slate-900">Access denied</h1>

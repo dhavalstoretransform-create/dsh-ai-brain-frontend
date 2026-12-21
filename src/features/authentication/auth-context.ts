@@ -3,7 +3,11 @@ import type { AuthState } from './types'
 
 export interface AuthContextValue {
   state: AuthState
-  signOut: () => void
+  /** Resolves when signed in; rejects with an ApiError (e.g. invalid credentials, rate limited). */
+  signIn: (email: string, password: string) => Promise<void>
+  signOut: () => Promise<void>
+  /** UX helper: true if the signed-in user holds every listed permission. Not a security check. */
+  hasPermission: (...codes: string[]) => boolean
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

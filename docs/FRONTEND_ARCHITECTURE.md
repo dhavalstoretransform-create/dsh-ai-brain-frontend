@@ -19,23 +19,26 @@ src/
   config/
     env.ts                The ONLY reader of import.meta.env; validates values at startup
   services/               Cross-feature infrastructure
-    api-client.ts         Single Axios instance: base URL + /api/v1, timeout, auth header, error normalisation
+    api-client.ts         Single Axios instance: base URL + /api/v1, auth header, error normalisation,
+                          one refresh + one retry on 401
     api-error.ts          ApiError type + toApiError(): every failure becomes one shape
+    api-paths.ts          API base URL constants
     auth-token.ts         In-memory access token holder
+    auth-session.ts       Cookie endpoints (login/refresh/logout), single-flight + cross-tab refresh, session events
   components/             Reusable, feature-agnostic UI
     ui/                   Primitives (Button, ...): styling + accessibility, no data fetching
     layout/               Page chrome (AppLayout: header, skip link, <main>)
     common/               Shared screens (NotFoundPage, ...)
   features/               One folder per product area; owns its UI, hooks, API calls and types
     system/               Backend connectivity: api.ts, types.ts, hooks/useBackendHealth, components/BackendStatus
-    authentication/       Auth context, ProtectedRoute guard, LoginPage, Role/AuthUser types
+    authentication/       AuthProvider/useAuth, ProtectedRoute, LoginPage, ProfilePage, UserProfile, api.ts, types
     dashboard/            Landing page
     chat/ knowledge/ agents/ settings/   Reserved for upcoming stages
   hooks/                  Cross-feature hooks (only when used by 2+ features)
   types/                  Cross-feature types (feature types stay in the feature)
   utils/                  Pure helper functions
   styles/index.css        Tailwind entry and base layer
-  test/setup.ts           Vitest + Testing Library setup
+  test/                   Vitest setup and shared fixtures (auth-fixtures.ts)
 ```
 
 ### Changes from the initially suggested structure
@@ -74,14 +77,27 @@ Data flow: **page → component → hook → api.ts → apiClient → backend**.
 `status`, `code`, `message`, `requestId`, `details`). UI shows `message` and, when present, the
 `requestId` as a support reference. Cancelled requests (component unmounted) are ignored.
 
-## Authentication-aware routing
+## Authentication
 
-* `AuthProvider` holds `{ status: 'loading' | 'anonymous' | 'authenticated', user }`.
-* `<ProtectedRoute/>` redirects anonymous users to `/login` (remembering the original path);
-  `<ProtectedRoute roles={['admin']}/>` shows "Access denied" for users lacking the role.
-* Guards are for user experience only; the backend authorizes every request.
-* Access tokens are kept in memory (`services/auth-token.ts`), never in localStorage. The refresh
-  token will be an httpOnly cookie set by the backend.
+* **Tokens.** The access token lives only in memory (`services/auth-token.ts`). The refresh token is an
+  HttpOnly cookie that JavaScript cannot read; the browser sends it to `/api/v1/auth/*` only. Nothing
+  auth-related is written to localStorage or sessionStorage.
+* **Cookie endpoints** use `authClient` (`services/auth-session.ts`): `withCredentials: true` and the
+  `X-CSRF-Protection: 1` header. It has no refresh interceptor, so a failed refresh cannot loop.
+* **Start-up.** `AuthProvider` calls `refreshSession()` once on mount to restore the session after a
+  reload (`status: 'loading'` until it answers).
+* **401 handling** (`services/api-client.ts`): on a 401 the client refreshes once and retries the
+  request once. Concurrent 401s share one refresh promise; across tabs, `navigator.locks` serialises
+  refreshes so two tabs never present the same refresh token (which the backend treats as theft).
+  If the request was sent with an old token that another request already replaced, it just retries.
+* **Expired session.** A refresh rejected with 401 emits `{type: 'expired'}`; `AuthProvider` switches
+  to `anonymous` with `reason: 'expired'`, `ProtectedRoute` redirects to `/login`, and the login page
+  says "Your session has expired". Network errors do not sign the user out.
+* **Routing.** `<ProtectedRoute/>` redirects anonymous users to `/login` (remembering the path);
+  `<ProtectedRoute permissions={['users.read']}/>` shows "Access denied" without the permissions.
+  `useAuth().hasPermission(...)` hides buttons. **These are UX only; the backend authorizes every request.**
+* **Local development.** Use `localhost` for both the frontend and `VITE_API_BASE_URL` (not
+  `127.0.0.1`), or the browser treats them as different sites and drops the SameSite=Strict cookie.
 
 ## Accessibility and responsiveness
 
