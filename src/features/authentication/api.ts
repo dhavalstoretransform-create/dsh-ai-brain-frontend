@@ -1,3 +1,4 @@
+import { apiClient } from '@/services/api-client'
 import { loginRequest, logoutRequest, refreshSession, type SessionUser } from '@/services/auth-session'
 import type { AuthUser } from './types'
 
@@ -23,6 +24,16 @@ export async function login(email: string, password: string): Promise<AuthUser> 
 export async function restoreSession(): Promise<AuthUser> {
   const session = await refreshSession()
   return toAuthUser(session.user)
+}
+
+/**
+ * The signed-in user as the backend sees them now (`GET /auth/me`). Roles and permissions
+ * are read from the database on every call, so this reflects changes made since sign-in.
+ * Goes through `apiClient`, so an expired access token is refreshed and the call retried.
+ */
+export async function fetchCurrentUser(signal?: AbortSignal): Promise<AuthUser> {
+  const { data } = await apiClient.get<SessionUser>('/auth/me', { signal })
+  return toAuthUser(data)
 }
 
 export async function logout(): Promise<void> {

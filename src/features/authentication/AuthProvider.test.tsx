@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { onSessionEvent, type SessionEvent } from '@/services/auth-session'
 import { ApiError } from '@/services/api-error'
 import { makeUser, tokenResponse } from '@/test/auth-fixtures'
-import { logout, restoreSession } from './api'
+import { fetchCurrentUser, logout, restoreSession } from './api'
 import { useAuth } from './auth-context'
 import { AuthProvider } from './AuthProvider'
 import { UserProfile } from './components/UserProfile'
@@ -14,6 +14,7 @@ vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
   restoreSession: vi.fn(),
   logout: vi.fn(),
+  fetchCurrentUser: vi.fn(),
 }))
 vi.mock('@/services/auth-session', () => ({ onSessionEvent: vi.fn() }))
 
@@ -86,6 +87,7 @@ describe('AuthProvider', () => {
       return makeUser()
     })
     vi.mocked(logout).mockResolvedValue()
+    vi.mocked(fetchCurrentUser).mockResolvedValue(makeUser())
     renderProvider(
       <>
         <StatusProbe />

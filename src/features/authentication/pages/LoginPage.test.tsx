@@ -68,6 +68,72 @@ describe('LoginPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many sign-in attempts')
   })
 
+  it.each([
+    [
+      'a backend crash, without its internal message',
+      new ApiError({ kind: 'http', status: 500, code: 'internal_error', message: 'Traceback: KeyError users.id' }),
+      'The service is temporarily unavailable',
+    ],
+    [
+      'an unavailable backend',
+      new ApiError({ kind: 'http', status: 503, code: 'service_unavailable', message: 'qdrant down at 10.0.0.4' }),
+      'The service is temporarily unavailable',
+    ],
+    [
+      'an unreachable server',
+      new ApiError({
+        kind: 'network',
+        code: 'network_error',
+        message: 'Cannot reach the server. Check your connection or try again shortly.',
+      }),
+      'Cannot reach the server',
+    ],
+    [
+      'a timeout',
+      new ApiError({ kind: 'timeout', code: 'timeout', message: 'The server took too long to respond.' }),
+      'The server took too long to respond.',
+    ],
+    [
+      'a CSRF rejection',
+      new ApiError({ kind: 'http', status: 403, code: 'csrf_rejected', message: 'origin http://x not allowed' }),
+      'blocked by a security check',
+    ],
+    [
+      'a disabled account, exactly like a wrong password',
+      new ApiError({ kind: 'http', status: 401, code: 'not_authenticated', message: 'Invalid email or password.' }),
+      'Invalid email or password.',
+    ],
+    [
+      'an unexpected status',
+      new ApiError({ kind: 'http', status: 418, code: 'teapot', message: 'internal detail' }),
+      'Sign-in failed. Please try again.',
+    ],
+    ['a non-API error', new Error('TypeError at chunk-abc.js'), 'Sign-in failed. Please try again.'],
+  ])('shows a safe message for %s', async (_case, error, expected) => {
+    loginMock.mockRejectedValue(error)
+    renderLogin()
+
+    await submit('ada@example.com', 'some-password-1')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(expected)
+    expect(alert.textContent).not.toMatch(/Traceback|qdrant|10\.0\.0|origin http|internal detail|chunk-abc/)
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
+  })
+
+  it('disables the button while signing in, so one click sends one request', async () => {
+    let finish: (user: ReturnType<typeof makeUser>) => void = () => {}
+    loginMock.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    renderLogin()
+
+    await submit('ada@example.com', 'correct-password')
+
+    expect(screen.getByRole('button', { name: 'Signing in…' })).toBeDisabled()
+    expect(loginMock).toHaveBeenCalledTimes(1)
+    finish(makeUser())
+    expect(await screen.findByText('Home')).toBeInTheDocument()
+  })
+
   it('signs in and returns to the page the user wanted', async () => {
     loginMock.mockResolvedValue(makeUser())
     renderLogin({ from: '/profile' })

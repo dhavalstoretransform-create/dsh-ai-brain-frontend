@@ -21,12 +21,22 @@ function validate(email: string, password: string): FieldErrors {
   return errors
 }
 
+/**
+ * Every message here is written by the frontend: backend error text is never displayed.
+ * 401 covers wrong password, unknown email and disabled accounts alike (the backend does
+ * not say which).
+ */
 function describeError(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Sign-in failed. Please try again.'
+  if (error.kind === 'network' || error.kind === 'timeout') return error.message
   if (error.status === 401) return 'Invalid email or password.'
   if (error.status === 429) return 'Too many sign-in attempts. Please wait a few minutes and try again.'
   if (error.status === 422) return 'Check your email address and password.'
-  return error.message
+  if (error.code === 'csrf_rejected') return 'Sign-in was blocked by a security check. Reload the page and try again.'
+  if (error.status !== undefined && error.status >= 500) {
+    return 'The service is temporarily unavailable. Please try again shortly.'
+  }
+  return 'Sign-in failed. Please try again.'
 }
 
 export function LoginPage() {

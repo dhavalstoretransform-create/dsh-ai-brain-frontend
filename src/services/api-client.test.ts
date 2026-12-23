@@ -150,3 +150,111 @@ describe('apiClient 401 handling', () => {
     expect(refresh).not.toHaveBeenCalled()
   })
 })
+
+describe('token lifecycle', () => {
+  it('uses the token from login on API calls, and none after logout', async () => {
+    setAccessToken(null)
+    mockAuth((config) => respond(config, config.url === '/auth/login' ? 200 : 204, tokenResponse('login-token')))
+    const api = mockApi((config) => respond(config, 200, {}))
+
+    await loginRequest('ada@example.com', 'secret-password')
+    await apiClient.get('/a')
+    await logoutRequest()
+    await apiClient.get('/health')
+
+    expect(api.mock.calls[0]![0].headers.get('Authorization')).toBe('Bearer login-token')
+    expect(api.mock.calls[1]![0].headers.get('Authorization')).toBeFalsy()
+  })
+
+  it('a protected request after logout is rejected and does not resurrect the session', async () => {
+    setAccessToken(null)
+    mockAuth((config) => respond(config, 401, { error: { code: 'not_authenticated', message: 'expired' } }))
+    mockApi((config) => respond(config, 401))
+    const events = vi.fn()
+    const unsubscribe = onSessionEvent(events)
+
+    await expect(apiClient.get('/auth/me')).rejects.toMatchObject({ status: 401 })
+
+    expect(getAccessToken()).toBeNull()
+    expect(events).toHaveBeenCalledWith({ type: 'expired' })
+    unsubscribe()
+  })
+
+  it('never writes tokens or credentials to browser storage or the console', async () => {
+    const log = vi.spyOn(console, 'log')
+    const warn = vi.spyOn(console, 'warn')
+    const error = vi.spyOn(console, 'error')
+    mockAuth((config) => respond(config, 200, tokenResponse('secret-access-token')))
+    mockApi(apiAccepting('secret-access-token'))
+
+    await loginRequest('ada@example.com', 'secret-password')
+    await refreshSession()
+    await apiClient.get('/a')
+
+    const stored = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + document.cookie
+    expect(stored).not.toMatch(/secret-access-token|secret-password/)
+    for (const spy of [log, warn, error]) {
+      expect(JSON.stringify(spy.mock.calls)).not.toMatch(/secret-access-token|secret-password/)
+    }
+  })
+
+  it('does not end the session when refresh is refused for a non-session reason (e.g. CSRF)', async () => {
+    mockAuth((config) => respond(config, 403, { error: { code: 'csrf_rejected', message: 'blocked' } }))
+    const events = vi.fn()
+    const unsubscribe = onSessionEvent(events)
+
+    await expect(refreshSession()).rejects.toMatchObject({ status: 403, code: 'csrf_rejected' })
+
+    expect(getAccessToken()).toBe('old-token')
+    expect(events).not.toHaveBeenCalled()
+    unsubscribe()
+  })
+
+  it('allows a new refresh after the previous one finished', async () => {
+    const refresh = mockAuth((config) => respond(config, 200, tokenResponse(`token-${Date.now()}`)))
+
+    await refreshSession()
+    await refreshSession()
+
+    expect(refresh).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('cross-tab refresh', () => {
+  it('runs the refresh inside the shared Web Lock, so tabs never refresh at the same time', async () => {
+    const order: string[] = []
+    const request = vi.fn(async (_name: string, task: () => Promise<unknown>) => {
+      order.push('lock-acquired')
+      const result = await task()
+      order.push('lock-released')
+      return result
+    })
+    vi.stubGlobal('navigator', { ...navigator, locks: { request } })
+    mockAuth((config) => {
+      order.push('refresh-request')
+      return respond(config, 200, tokenResponse('new-token'))
+    })
+
+    try {
+      await refreshSession()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+
+    expect(request).toHaveBeenCalledWith('dsh-ai-brain:auth-refresh', expect.any(Function))
+    expect(order).toEqual(['lock-acquired', 'refresh-request', 'lock-released'])
+  })
+
+  it('still refreshes in browsers without the Web Locks API', async () => {
+    vi.stubGlobal('navigator', { ...navigator, locks: undefined })
+    const refresh = mockAuth((config) => respond(config, 200, tokenResponse('new-token')))
+
+    try {
+      await refreshSession()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+})
