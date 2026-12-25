@@ -56,16 +56,25 @@ export function toApiError(error: unknown): ApiError {
         message: 'Cannot reach the server. Check your connection or try again shortly.',
       })
     }
-    const body = error.response.data?.error
-    return new ApiError({
-      kind: 'http',
-      status: error.response.status,
-      code: body?.code ?? 'http_error',
-      message: body?.message ?? 'The request failed.',
-      requestId: body?.request_id ?? undefined,
-      details: body?.details,
-    })
+    return httpErrorFromBody(error.response.status, error.response.data)
   }
 
   return new ApiError({ kind: 'unknown', code: 'unknown', message: 'An unexpected error occurred.' })
+}
+
+/** Builds the ApiError for an HTTP error response from its status and (possibly non-standard) body. */
+export function httpErrorFromBody(status: number, data: unknown): ApiError {
+  const body = isRecord(data) && isRecord(data.error) ? (data as BackendErrorBody).error : undefined
+  return new ApiError({
+    kind: 'http',
+    status,
+    code: typeof body?.code === 'string' ? body.code : 'http_error',
+    message: typeof body?.message === 'string' ? body.message : 'The request failed.',
+    requestId: typeof body?.request_id === 'string' ? body.request_id : undefined,
+    details: Array.isArray(body?.details) ? body.details : undefined,
+  })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
 }

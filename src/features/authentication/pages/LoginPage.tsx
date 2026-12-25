@@ -1,6 +1,7 @@
 import { type FormEvent, useId, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
 import { ApiError } from '@/services/api-error'
 import { useAuth } from '../auth-context'
 import type { LoginRedirectState } from '../components/ProtectedRoute'
@@ -76,9 +77,6 @@ export function LoginPage() {
     }
   }
 
-  const inputClass =
-    'mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 aria-[invalid=true]:border-red-500'
-
   return (
     <section className="mx-auto max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
       <h1 className="text-xl font-semibold text-slate-900">Sign in</h1>
@@ -99,7 +97,7 @@ export function LoginPage() {
           <label htmlFor={ids.email} className="block text-sm font-medium text-slate-700">
             Email
           </label>
-          <input
+          <Input
             id={ids.email}
             type="email"
             autoComplete="username"
@@ -107,7 +105,7 @@ export function LoginPage() {
             onChange={(event) => setEmail(event.target.value)}
             aria-invalid={fieldErrors.email ? true : undefined}
             aria-describedby={fieldErrors.email ? ids.emailError : undefined}
-            className={inputClass}
+            className="mt-1"
           />
           {fieldErrors.email && (
             <p id={ids.emailError} className="mt-1 text-sm text-red-600">
@@ -120,7 +118,7 @@ export function LoginPage() {
           <label htmlFor={ids.password} className="block text-sm font-medium text-slate-700">
             Password
           </label>
-          <input
+          <Input
             id={ids.password}
             type="password"
             autoComplete="current-password"
@@ -128,7 +126,7 @@ export function LoginPage() {
             onChange={(event) => setPassword(event.target.value)}
             aria-invalid={fieldErrors.password ? true : undefined}
             aria-describedby={fieldErrors.password ? ids.passwordError : undefined}
-            className={inputClass}
+            className="mt-1"
           />
           {fieldErrors.password && (
             <p id={ids.passwordError} className="mt-1 text-sm text-red-600">

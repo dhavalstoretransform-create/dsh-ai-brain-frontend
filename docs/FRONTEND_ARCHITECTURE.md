@@ -1,7 +1,7 @@
 # Frontend Architecture
 
 React 19 + TypeScript (strict) + Vite, styled with Tailwind CSS 4, routed with React Router 7,
-HTTP via Axios. Zustand is **not** installed: add it only when state must be shared across
+HTTP via Axios (JSON) and `fetch` (streams), untrusted markdown via react-markdown. Zustand is **not** installed: add it only when state must be shared across
 features and React context/local state is no longer enough.
 
 The frontend talks **only** to the DSH AI Brain backend API. It never connects to PostgreSQL,
@@ -25,10 +25,13 @@ src/
     api-paths.ts          API base URL constants
     auth-token.ts         In-memory access token holder
     auth-session.ts       Cookie endpoints (login/refresh/logout), single-flight + cross-tab refresh, session events
+    stream-client.ts      fetch-based Server-Sent Events client: same token, refresh and ApiError as api-client
   components/             Reusable, feature-agnostic UI
-    ui/                   Primitives (Button, ...): styling + accessibility, no data fetching
-    layout/               Page chrome (AppLayout: header, skip link, <main>)
-    common/               Shared screens (NotFoundPage, RouteErrorPage)
+    ui/                   Primitives: Button, Input, Textarea (auto-grow), IconButton, Spinner;
+                          styling + accessibility, no data fetching
+    layout/               Page chrome (AppLayout: header, skip link, <main>);
+                          SidebarLayout: sidebar column on large screens, drawer on small ones
+    common/               Shared screens (NotFoundPage, RouteErrorPage) and SafeMarkdown
   features/               One folder per product area; owns its UI, hooks, API calls and types
     system/               Backend connectivity: api.ts, types.ts, hooks/useBackendHealth, components/BackendStatus
     authentication/       AuthProvider/useAuth, ProtectedRoute, LoginPage, ProfilePage, UserProfile, api.ts, types
@@ -36,7 +39,7 @@ src/
     chat/ knowledge/ agents/ settings/   Reserved for upcoming stages
   hooks/                  Cross-feature hooks (only when used by 2+ features)
   types/                  Cross-feature types (feature types stay in the feature)
-  utils/                  Pure helper functions
+  utils/                  Pure helper functions (safe-url.ts: safeHref for untrusted links)
   styles/index.css        Tailwind entry and base layer
   test/                   Vitest setup and shared fixtures (auth-fixtures.ts)
 ```
@@ -81,6 +84,35 @@ shown as a support reference. Cancelled requests (component unmounted) are ignor
 A screen that throws while rendering is replaced by `components/common/RouteErrorPage`, a generic
 message with reload and dashboard actions and no error details. The router has two error elements:
 one inside `AppLayout`, which keeps the header, and one on the layout route itself.
+
+## Streaming
+
+`services/stream-client.ts` exports `streamRequest({ path, body, signal, idleTimeoutMs })`, an async
+generator of raw SSE messages (`{ event, data, id }`). Axios cannot read a body incrementally in the
+browser, so streams use `fetch`, with the same in-memory bearer token and `ApiError` shape as
+`apiClient`, and no cookies (`credentials: 'omit'`).
+
+* **401 before the stream starts:** one shared refresh, one retry; a failed refresh rethrows the 401.
+  After a 200 the status cannot change, so an expiry mid-stream must arrive as a contract-defined event.
+* **Cancel, timeout, network:** aborting the caller's signal ends the stream with kind `cancelled` and
+  closes the connection; no bytes for `idleTimeoutMs` (default 30 s) gives `timeout`; a dropped
+  connection gives `network`. Leaving the `for await` loop early also closes the connection.
+* **No event schema here.** The client parses the SSE wire format only. Event names and payloads
+  belong to the conversation API contract, which is not yet agreed, and are interpreted in the
+  feature's `api.ts`.
+
+## Rendering untrusted content
+
+Assistant replies and knowledge excerpts are untrusted. Render them only with
+`components/common/SafeMarkdown`:
+
+* raw HTML is dropped and only a fixed set of elements renders;
+* links work only for absolute http(s) URLs (`utils/safe-url.ts`) and open with
+  `rel="noopener noreferrer nofollow"`; anything else becomes plain text;
+* images are never loaded (an image URL can leak data when it renders), only their alt text shows;
+* headings are capped at h3/h4.
+
+`dangerouslySetInnerHTML` is forbidden by the linter (`react/no-danger`). Do not add `rehype-raw`.
 
 ## Authentication
 

@@ -21,6 +21,7 @@ All must pass before a change is merged.
 8. **Errors.** Handle `ApiError` from hooks. Show only frontend-written messages, chosen from its `kind`, `status` and `code`; never the backend's `message` or raw exception text. The `requestId` may be shown as a reference. Rendering failures fall through to the route error screen (`RouteErrorPage`), which shows no details.
 9. **Accessibility.** Every control has an accessible name; dynamic status uses `role="status"`; keyboard focus is visible.
 10. **State.** Local state → lift up → React context. Add Zustand only when shared client state outgrows context.
+11. **Untrusted content.** Render assistant replies and other generated or user-supplied text with `SafeMarkdown`, or as plain text. Build links from untrusted URLs only through `safeHref`. Never use `dangerouslySetInnerHTML` (lint error) and never store message text in localStorage, sessionStorage or logs.
 
 ## Environment variables
 
@@ -33,6 +34,7 @@ All must pass before a change is merged.
 * Co-locate tests: `Thing.tsx` → `Thing.test.tsx`.
 * Query by role/label/text as a user would; avoid test ids unless necessary.
 * Mock at the feature `api.ts` boundary.
+* Tests that need a real HTTP server are named `*.server.test.ts`, start with `// @vitest-environment node`, and are type-checked by `tsconfig.node-tests.json` (the only project, besides config and E2E, with Node types).
 
 ## Dependencies
 

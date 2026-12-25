@@ -25,5 +25,7 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  /* Tests that run a real Node server: type-checked by tsconfig.node-tests.json (Node types). */
+  "exclude": ["src/**/*.server.test.ts"]
 }
