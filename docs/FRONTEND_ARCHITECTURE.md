@@ -28,7 +28,7 @@ src/
   components/             Reusable, feature-agnostic UI
     ui/                   Primitives (Button, ...): styling + accessibility, no data fetching
     layout/               Page chrome (AppLayout: header, skip link, <main>)
-    common/               Shared screens (NotFoundPage, ...)
+    common/               Shared screens (NotFoundPage, RouteErrorPage)
   features/               One folder per product area; owns its UI, hooks, API calls and types
     system/               Backend connectivity: api.ts, types.ts, hooks/useBackendHealth, components/BackendStatus
     authentication/       AuthProvider/useAuth, ProtectedRoute, LoginPage, ProfilePage, UserProfile, api.ts, types
@@ -74,8 +74,13 @@ Data flow: **page → component → hook → api.ts → apiClient → backend**.
 ## Error handling
 
 `apiClient` rejects with `ApiError` (`kind`: `http | network | timeout | cancelled | unknown`, plus
-`status`, `code`, `message`, `requestId`, `details`). UI shows `message` and, when present, the
-`requestId` as a support reference. Cancelled requests (component unmounted) are ignored.
+`status`, `code`, `message`, `requestId`, `details`). The UI maps `kind`, `status` and `code` to
+frontend-written messages and never shows the backend's `message`; the `requestId`, when present, is
+shown as a support reference. Cancelled requests (component unmounted) are ignored.
+
+A screen that throws while rendering is replaced by `components/common/RouteErrorPage`, a generic
+message with reload and dashboard actions and no error details. The router has two error elements:
+one inside `AppLayout`, which keeps the header, and one on the layout route itself.
 
 ## Authentication
 

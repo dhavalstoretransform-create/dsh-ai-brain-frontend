@@ -18,7 +18,7 @@ All must pass before a change is merged.
 5. **Logic out of markup.** State, effects and data shaping go in hooks; components render.
 6. **Small components.** Split a component when it passes ~150 lines or does more than one job.
 7. **Reuse before re-creating.** Check `components/ui` first; promote a component there once two features need it.
-8. **Errors.** Handle `ApiError` from hooks; show its `message` and `requestId`. Never display raw exception text.
+8. **Errors.** Handle `ApiError` from hooks. Show only frontend-written messages, chosen from its `kind`, `status` and `code`; never the backend's `message` or raw exception text. The `requestId` may be shown as a reference. Rendering failures fall through to the route error screen (`RouteErrorPage`), which shows no details.
 9. **Accessibility.** Every control has an accessible name; dynamic status uses `role="status"`; keyboard focus is visible.
 10. **State.** Local state → lift up → React context. Add Zustand only when shared client state outgrows context.
 

@@ -1,5 +1,6 @@
 import { createBrowserRouter } from 'react-router-dom'
 import { NotFoundPage } from '@/components/common/NotFoundPage'
+import { RouteErrorPage } from '@/components/common/RouteErrorPage'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { ProtectedRoute } from '@/features/authentication/components/ProtectedRoute'
 import { LoginPage } from '@/features/authentication/pages/LoginPage'
@@ -14,16 +15,24 @@ import { DashboardPage } from '@/features/dashboard/pages/DashboardPage'
 export const router = createBrowserRouter([
   {
     element: <AppLayout />,
+    // Catches failures in the layout itself, so it cannot rely on the layout's frame.
+    errorElement: <RouteErrorPage fullPage />,
     children: [
-      { path: 'login', element: <LoginPage /> },
       {
-        element: <ProtectedRoute />,
+        // Catches failures in a screen while keeping the header and sign-out available.
+        errorElement: <RouteErrorPage />,
         children: [
-          { index: true, element: <DashboardPage /> },
-          { path: 'profile', element: <ProfilePage /> },
+          { path: 'login', element: <LoginPage /> },
+          {
+            element: <ProtectedRoute />,
+            children: [
+              { index: true, element: <DashboardPage /> },
+              { path: 'profile', element: <ProfilePage /> },
+            ],
+          },
+          { path: '*', element: <NotFoundPage /> },
         ],
       },
-      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ])

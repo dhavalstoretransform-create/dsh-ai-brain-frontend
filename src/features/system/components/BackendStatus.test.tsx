@@ -36,4 +36,35 @@ describe('BackendStatus', () => {
     expect(await screen.findByText('Connected')).toBeInTheDocument()
     expect(fetchHealthMock).toHaveBeenCalledTimes(2)
   })
+
+  it('never shows the backend error message', async () => {
+    fetchHealthMock.mockRejectedValue(
+      new ApiError({
+        kind: 'http',
+        status: 503,
+        code: 'service_unavailable',
+        message: 'connection to 10.0.0.5:5432 refused',
+        requestId: 'req-123',
+      }),
+    )
+
+    render(<BackendStatus />)
+
+    expect(
+      await screen.findByText('The service is temporarily unavailable. Please try again shortly.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/10\.0\.0\.5/)).not.toBeInTheDocument()
+    expect(screen.getByText('Reference: req-123')).toBeInTheDocument()
+  })
+
+  it('uses a generic message for other HTTP failures', async () => {
+    fetchHealthMock.mockRejectedValue(
+      new ApiError({ kind: 'http', status: 404, code: 'not_found', message: 'Route /api/v1/health missing' }),
+    )
+
+    render(<BackendStatus />)
+
+    expect(await screen.findByText('The health check failed. Please try again.')).toBeInTheDocument()
+    expect(screen.queryByText(/Route/)).not.toBeInTheDocument()
+  })
 })

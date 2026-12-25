@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/Button'
+import type { ApiError } from '@/services/api-error'
 import { useBackendHealth } from '../hooks/useBackendHealth'
 
 const dot = {
@@ -6,6 +7,16 @@ const dot = {
   online: 'bg-emerald-500',
   offline: 'bg-rose-500',
 } as const
+
+/** Frontend-written wording only: the backend's error text is never shown to users. */
+function describeHealthError(error: ApiError): string {
+  // Network and timeout messages are written by toApiError, not by the backend.
+  if (error.kind === 'network' || error.kind === 'timeout') return error.message
+  if (error.status !== undefined && error.status >= 500) {
+    return 'The service is temporarily unavailable. Please try again shortly.'
+  }
+  return 'The health check failed. Please try again.'
+}
 
 export function BackendStatus() {
   const { state, retry } = useBackendHealth()
@@ -36,7 +47,7 @@ export function BackendStatus() {
           {state.status === 'offline' && (
             <>
               <p className="font-medium text-rose-700">Unable to connect</p>
-              <p className="text-slate-600">{state.error.message}</p>
+              <p className="text-slate-600">{describeHealthError(state.error)}</p>
               {state.error.requestId && (
                 <p className="mt-1 text-xs text-slate-500">Reference: {state.error.requestId}</p>
               )}
