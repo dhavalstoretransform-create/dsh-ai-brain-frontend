@@ -77,7 +77,11 @@ Data flow: **page → component → hook → api.ts → apiClient → backend**.
 ## Error handling
 
 `apiClient` rejects with `ApiError` (`kind`: `http | network | timeout | cancelled | unknown`, plus
-`status`, `code`, `message`, `requestId`, `details`). The UI maps `kind`, `status` and `code` to
+`status`, `code`, `message`, `requestId`, `details`, `retryAfterSeconds`). `details` entries are
+untyped records, because their keys depend on the error: use `fieldErrors` for validation errors, and a
+feature's own checked readers for anything else (for example `features/conversations/errors.ts`).
+`retryAfterSeconds` comes from a 429's `Retry-After` header, and is undefined when the header is absent
+or the browser may not read it (a cross-origin API must list it in CORS `expose_headers`). The UI maps `kind`, `status` and `code` to
 frontend-written messages and never shows the backend's `message`; the `requestId`, when present, is
 shown as a support reference. Cancelled requests (component unmounted) are ignored.
 
@@ -100,6 +104,30 @@ browser, so streams use `fetch`, with the same in-memory bearer token and `ApiEr
 * **No event schema here.** The client parses the SSE wire format only. Event names and payloads
   belong to the conversation API contract, which is not yet agreed, and are interpreted in the
   feature's `api.ts`.
+* **Not used yet.** The backend's conversation API answers with plain JSON (replies are decided
+  synchronously), so `features/conversations` uses `apiClient`. The stream client is kept for a later
+  streaming phase.
+
+## Conversations API
+
+`features/conversations/api.ts` wraps the nine `/api/v1/conversations` endpoints and maps snake_case
+responses to the camelCase types in `types.ts`. The backend contract it follows is summarised in
+`docs/architecture/PHASE_1_3_STEP_1_FRONTEND_ARCHITECTURE_AUDIT.md` §5.
+
+* **Ids are checked before a path is built.** Conversation and turn ids must be UUIDs; anything else
+  (for example a crafted address-bar value) is refused with `ApiError` code `invalid_id`, which the UI
+  treats like 404.
+* **Idempotent sends.** `newClientMessageId()` is called once per message the user sends, and the same
+  id is reused if that message is sent again. A network failure or timeout means the outcome is
+  unknown (`isOutcomeUnknown`), not failed: resending either stores the message or returns 409
+  `duplicate_message`, whose details (`readDuplicate`) name what was stored.
+* **A message may get no reply.** While the assistant is disabled, `sendMessage` returns
+  `turn: null` and `assistantMessage: null`. The UI never assumes or simulates a reply.
+* **Long timeout for turn calls.** `sendMessage` and `retryTurn` wait up to
+  `TURN_REQUEST_TIMEOUT_MS` (90 s), longer than the backend's turn deadline; every other call keeps
+  the client's 15 s.
+* **Frontend-written text.** `describeConversationError` covers every conversation error code and
+  `describeTurnOutcome` every turn failure code; neither shows backend text or raw codes.
 
 ## Rendering untrusted content
 

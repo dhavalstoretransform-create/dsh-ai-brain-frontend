@@ -39,8 +39,13 @@ export function tokenResponse(accessToken: string): TokenResponse {
 }
 
 /** Build what an axios adapter returns: a response, or a rejected AxiosError for 4xx/5xx. */
-export function respond(config: InternalAxiosRequestConfig, status: number, data: unknown = {}): Promise<AxiosResponse> {
-  const response: AxiosResponse = { data, status, statusText: String(status), headers: {}, config }
+export function respond(
+  config: InternalAxiosRequestConfig,
+  status: number,
+  data: unknown = {},
+  headers: Record<string, string> = {},
+): Promise<AxiosResponse> {
+  const response: AxiosResponse = { data, status, statusText: String(status), headers, config }
   if (status >= 400) {
     return Promise.reject(new AxiosError(`HTTP ${status}`, AxiosError.ERR_BAD_REQUEST, config, null, response))
   }

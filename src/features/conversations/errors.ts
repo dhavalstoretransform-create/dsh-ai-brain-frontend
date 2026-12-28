@@ -1,0 +1,142 @@
+/**
+ * Reading conversation errors. Every text here is written by the frontend: the backend's `message`
+ * is never shown (docs/DEVELOPMENT_GUIDELINES.md, guideline 8), and raw codes never reach the user.
+ */
+import { ApiError } from '@/services/api-error'
+import { TURN_STATUSES, type Turn, type TurnStatus } from './types'
+
+/** The turn a 409 names (`turn_in_progress`, `turn_state_changed`, `turn_not_retryable`, …). */
+export interface TurnRef {
+  turnId: string
+  status: TurnStatus
+  attemptCount: number
+}
+
+/** What a 409 `duplicate_message` says was already stored for this `client_message_id`. */
+export interface DuplicateRef {
+  messageId: string
+  assistantMessageId: string | null
+  turnId: string | null
+  turnStatus: TurnStatus | null
+}
+
+function isTurnStatus(value: unknown): value is TurnStatus {
+  return typeof value === 'string' && (TURN_STATUSES as readonly string[]).includes(value)
+}
+
+function optionalString(value: unknown): string | null | undefined {
+  if (value === null) return null
+  return typeof value === 'string' ? value : undefined
+}
+
+/**
+ * The turn named by a conversation 409, or null. `turn_in_progress` raised by the database's
+ * uniqueness check carries no details, so null is a normal answer: fall back to refetching.
+ */
+export function readTurnRef(error: unknown): TurnRef | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null
+  for (const detail of error.details) {
+    const { turn_id: turnId, status, attempt_count: attemptCount } = detail
+    if (typeof turnId === 'string' && isTurnStatus(status) && Number.isInteger(attemptCount)) {
+      return { turnId, status, attemptCount: attemptCount as number }
+    }
+  }
+  return null
+}
+
+/** What a 409 `duplicate_message` names, or null for any other error or an unexpected body. */
+export function readDuplicate(error: unknown): DuplicateRef | null {
+  if (!(error instanceof ApiError) || error.code !== 'duplicate_message') return null
+  for (const detail of error.details) {
+    const messageId = detail.message_id
+    const assistantMessageId = optionalString(detail.assistant_message_id)
+    const turnId = optionalString(detail.turn_id)
+    const turnStatus = detail.turn_status
+    if (
+      typeof messageId === 'string' &&
+      assistantMessageId !== undefined &&
+      turnId !== undefined &&
+      (turnStatus === null || isTurnStatus(turnStatus))
+    ) {
+      return { messageId, assistantMessageId, turnId, turnStatus }
+    }
+  }
+  return null
+}
+
+/**
+ * True when a send or retry may have reached the backend even though no answer came back (network
+ * failure or timeout). Its outcome is unknown, not failed: send the same message again with the
+ * same `clientMessageId`, and the backend either stores it or answers `duplicate_message`.
+ */
+export function isOutcomeUnknown(error: unknown): boolean {
+  return error instanceof ApiError && (error.kind === 'network' || error.kind === 'timeout')
+}
+
+/** True when the backend refused because the assistant is turned off (only retry says so). */
+export function isAssistantDisabled(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'assistant_disabled'
+}
+
+const CODE_TEXT: Record<string, string> = {
+  invalid_id: 'This conversation was not found. It may have been deleted or have expired.',
+  not_found: 'This conversation was not found. It may have been deleted or have expired.',
+  not_authenticated: 'Your session has ended. Please sign in again.',
+  permission_denied: 'Your account cannot use conversations.',
+  duplicate_message: 'This message was already sent.',
+  turn_in_progress: 'A reply to an earlier message is still being prepared.',
+  turn_state_changed: 'This reply changed in the meantime. Refresh to see where it stands.',
+  turn_not_retryable: 'This reply cannot be retried.',
+  turn_attempts_exhausted: 'This reply has been tried as many times as allowed.',
+  turn_not_latest: 'Only the reply to the latest message can be retried.',
+  assistant_disabled: 'Replies are not available at the moment.',
+  conflict: 'The message could not be saved. Please try again.',
+}
+
+function rateLimitText(retryAfterSeconds: number | undefined): string {
+  if (retryAfterSeconds === undefined) return 'You are sending messages too quickly. Please wait a minute and try again.'
+  const wait = retryAfterSeconds === 1 ? '1 second' : `${retryAfterSeconds} seconds`
+  return `You are sending messages too quickly. Please wait ${wait} and try again.`
+}
+
+/** A frontend-written sentence for any error from the conversation API. */
+export function describeConversationError(error: unknown): string {
+  if (!(error instanceof ApiError)) return 'Something went wrong. Please try again.'
+  // Network and timeout messages are written by toApiError, not by the backend.
+  if (error.kind === 'network' || error.kind === 'timeout') return error.message
+  if (error.kind === 'cancelled') return 'The request was cancelled.'
+  if (error.code === 'rate_limited' || error.status === 429) return rateLimitText(error.retryAfterSeconds)
+  if (error.code === 'validation_error' || error.status === 422) {
+    return error.fieldErrors.some((detail) => detail.field.endsWith('content'))
+      ? 'This message cannot be sent. Check its length and try again.'
+      : 'The request was not valid. Please check it and try again.'
+  }
+  const text = CODE_TEXT[error.code]
+  if (text) return text
+  if (error.status === 404) return CODE_TEXT.not_found!
+  if (error.status !== undefined && error.status >= 500) {
+    return 'The service is temporarily unavailable. Please try again shortly.'
+  }
+  return 'Something went wrong. Please try again.'
+}
+
+/**
+ * A frontend-written sentence for a turn that ended without a reply, or null when there is nothing
+ * to explain (completed, or still pending or processing).
+ */
+export function describeTurnOutcome(turn: Pick<Turn, 'status' | 'errorCode'>): string | null {
+  if (turn.status === 'cancelled') return 'The reply was cancelled.'
+  if (turn.status !== 'failed') return null
+  switch (turn.errorCode) {
+    case 'provider_timeout':
+      return 'The reply took too long to prepare.'
+    case 'conversation_advanced':
+      return 'A newer message was sent, so this reply was skipped.'
+    case 'conversation_expired':
+      return 'This conversation has expired.'
+    case 'owner_unauthorized':
+      return 'Your account cannot receive replies at the moment.'
+    default:
+      return 'The reply could not be prepared.'
+  }
+}

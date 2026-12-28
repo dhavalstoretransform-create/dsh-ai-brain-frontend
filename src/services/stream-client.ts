@@ -167,7 +167,7 @@ async function ensureOk(response: Response): Promise<Response> {
 
 async function toHttpError(response: Response): Promise<ApiError> {
   const data: unknown = await response.json().catch(() => undefined)
-  return httpErrorFromBody(response.status, data)
+  return httpErrorFromBody(response.status, data, response.headers)
 }
 
 function isEventStream(response: Response): boolean {
