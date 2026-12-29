@@ -5,7 +5,10 @@ import { AppLayout } from '@/components/layout/AppLayout'
 import { ProtectedRoute } from '@/features/authentication/components/ProtectedRoute'
 import { LoginPage } from '@/features/authentication/pages/LoginPage'
 import { ProfilePage } from '@/features/authentication/pages/ProfilePage'
+import { ConversationIndexPage } from '@/features/conversations/pages/ConversationIndexPage'
+import { ConversationsPage } from '@/features/conversations/pages/ConversationsPage'
 import { DashboardPage } from '@/features/dashboard/pages/DashboardPage'
+import type { RouteHandle } from '@/components/layout/AppLayout'
 
 /**
  * Route table. Screens that need a permission get their own guard, e.g.
@@ -28,6 +31,28 @@ export const router = createBrowserRouter([
             children: [
               { index: true, element: <DashboardPage /> },
               { path: 'profile', element: <ProfilePage /> },
+              {
+                path: 'conversations',
+                // Full height under the header, no page padding: the screen manages its own scrolling.
+                handle: { fullBleed: true } satisfies RouteHandle,
+                element: <ProtectedRoute permissions={['conversations.use']} />,
+                children: [
+                  {
+                    element: <ConversationsPage />,
+                    children: [
+                      { index: true, element: <ConversationIndexPage /> },
+                      {
+                        path: ':conversationId',
+                        // Loaded on first use: it brings the Markdown renderer, the largest dependency.
+                        lazy: async () => ({
+                          Component: (await import('@/features/conversations/pages/ConversationDetailPage'))
+                            .ConversationDetailPage,
+                        }),
+                      },
+                    ],
+                  },
+                ],
+              },
             ],
           },
           { path: '*', element: <NotFoundPage /> },

@@ -49,3 +49,23 @@ describe('SidebarLayout', () => {
     expect(openButton.closest('[inert]')).toBeNull()
   })
 })
+
+describe('SidebarLayout closeKey', () => {
+  it('closes the drawer when the key changes (e.g. after navigating)', async () => {
+    const { rerender } = render(
+      <SidebarLayout sidebarLabel="Conversations" sidebar={<a href="/c/1">First</a>} closeKey="/conversations">
+        <p>Content</p>
+      </SidebarLayout>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Open conversations' }))
+    expect(screen.getByRole('dialog', { name: 'Conversations' })).toBeInTheDocument()
+
+    rerender(
+      <SidebarLayout sidebarLabel="Conversations" sidebar={<a href="/c/1">First</a>} closeKey="/conversations/1">
+        <p>Content</p>
+      </SidebarLayout>,
+    )
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})

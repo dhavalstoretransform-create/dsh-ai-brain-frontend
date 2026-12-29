@@ -1,9 +1,19 @@
-import { Link, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useMatches, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/features/authentication/auth-context'
 
+/** Route `handle` values the layout understands. */
+export interface RouteHandle {
+  /** Fill the height below the header with no page padding (screens that scroll their own panes). */
+  fullBleed?: boolean
+}
+
+const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+  isActive ? 'font-medium text-indigo-700' : 'text-slate-700 hover:text-slate-900'
+
 export function AppLayout() {
-  const { state, signOut } = useAuth()
+  const { state, signOut, hasPermission } = useAuth()
   const navigate = useNavigate()
+  const fullBleed = useMatches().some((match) => (match.handle as RouteHandle | undefined)?.fullBleed)
 
   async function handleSignOut() {
     await signOut()
@@ -11,23 +21,28 @@ export function AppLayout() {
   }
 
   return (
-    <div className="min-h-svh bg-slate-50 text-slate-900">
+    <div className={`bg-slate-50 text-slate-900 ${fullBleed ? 'flex h-dvh flex-col' : 'min-h-svh'}`}>
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:rounded focus:bg-white focus:px-3 focus:py-2"
       >
         Skip to content
       </a>
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
+      <header className="shrink-0 border-b border-slate-200 bg-white">
+        <div className={`mx-auto flex h-14 items-center justify-between px-4 sm:px-6 ${fullBleed ? '' : 'max-w-5xl'}`}>
           <Link to="/" className="font-semibold text-slate-900">
             DSH AI Brain
           </Link>
           {state.status === 'authenticated' && (
             <nav aria-label="Account" className="flex items-center gap-4 text-sm">
-              <Link to="/profile" className="text-slate-700 hover:text-slate-900">
+              {hasPermission('conversations.use') && (
+                <NavLink to="/conversations" className={navLinkClass}>
+                  Conversations
+                </NavLink>
+              )}
+              <NavLink to="/profile" className={navLinkClass}>
                 {state.user.firstName}
-              </Link>
+              </NavLink>
               <button type="button" onClick={handleSignOut} className="text-slate-700 hover:text-slate-900">
                 Sign out
               </button>
@@ -35,7 +50,7 @@ export function AppLayout() {
           )}
         </div>
       </header>
-      <main id="main" className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <main id="main" className={fullBleed ? 'min-h-0 flex-1' : 'mx-auto max-w-5xl px-4 py-8 sm:px-6'}>
         <Outlet />
       </main>
     </div>

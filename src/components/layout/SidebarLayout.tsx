@@ -6,6 +6,11 @@ interface SidebarLayoutProps {
   sidebarLabel: string
   sidebar: ReactNode
   children: ReactNode
+  /**
+   * The drawer closes whenever this value changes. Pass the current path so choosing a link in the
+   * drawer (e.g. opening a conversation) also closes it.
+   */
+  closeKey?: string
 }
 
 /**
@@ -16,12 +21,19 @@ interface SidebarLayoutProps {
  * While the drawer is open the content is inert, so focus cannot leave the drawer; Escape or the
  * backdrop closes it and focus returns to the button that opened it.
  */
-export function SidebarLayout({ sidebarLabel, sidebar, children }: SidebarLayoutProps) {
+export function SidebarLayout({ sidebarLabel, sidebar, children, closeKey }: SidebarLayoutProps) {
   const [open, setOpen] = useState(false)
   const drawerId = useId()
   const openButton = useRef<HTMLButtonElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
+  const [lastCloseKey, setLastCloseKey] = useState(closeKey)
+
+  // Adjusting state while rendering (React's pattern for reacting to a prop change).
+  if (lastCloseKey !== closeKey) {
+    setLastCloseKey(closeKey)
+    setOpen(false)
+  }
 
   useEffect(() => {
     if (open) closeButton.current?.focus()

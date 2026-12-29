@@ -140,3 +140,18 @@ export function describeTurnOutcome(turn: Pick<Turn, 'status' | 'errorCode'>): s
       return 'The reply could not be prepared.'
   }
 }
+
+export type ErrorKind = 'not_found' | 'session' | 'forbidden' | 'connection' | 'other'
+
+/**
+ * Which state a conversation error calls for. A 404 and an invalid id look the same on purpose: a
+ * deleted, expired, unknown or other user's conversation must be indistinguishable.
+ */
+export function classifyError(error: unknown): ErrorKind {
+  if (!(error instanceof ApiError)) return 'other'
+  if (error.code === 'invalid_id' || error.status === 404) return 'not_found'
+  if (error.status === 401) return 'session'
+  if (error.status === 403) return 'forbidden'
+  if (error.kind === 'network' || error.kind === 'timeout') return 'connection'
+  return 'other'
+}
