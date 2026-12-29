@@ -1,3 +1,4 @@
+import { ApiError } from '@/services/api-error'
 import {
   classifyError,
   describeConversationError,
@@ -22,6 +23,15 @@ function Flag() {
 
 const UNKNOWN_TEXT =
   'We could not confirm that this message arrived. It may already have been saved. Sending it again will not create a second copy.'
+const SERVER_UNKNOWN_TEXT =
+  'The service is temporarily unavailable, so we could not confirm that this message arrived. It may already have been saved. Sending it again will not create a second copy.'
+
+/** A server error (5xx) gets its own lead-in; the outcome is still unknown, never "not sent". */
+function unknownText(error: unknown): string {
+  return error instanceof ApiError && error.kind === 'http' && error.status !== undefined && error.status >= 500
+    ? SERVER_UNKNOWN_TEXT
+    : UNKNOWN_TEXT
+}
 
 /** The state of a message the backend has not confirmed: sending, outcome unknown, or not sent. */
 export function MessageStatus({ message }: { message: PendingMessage }) {
@@ -32,7 +42,7 @@ export function MessageStatus({ message }: { message: PendingMessage }) {
     return (
       <span className="text-white">
         <Flag />
-        <strong className="font-semibold">Not confirmed.</strong> {UNKNOWN_TEXT}
+        <strong className="font-semibold">Not confirmed.</strong> {unknownText(message.error)}
       </span>
     )
   }

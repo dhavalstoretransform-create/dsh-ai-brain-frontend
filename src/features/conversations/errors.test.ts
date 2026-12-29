@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, type ApiErrorDetail } from '@/services/api-error'
 import {
+  classifySendFailure,
   describeConversationError,
   describeTurnOutcome,
   isAssistantDisabled,
@@ -74,6 +75,50 @@ describe('outcome helpers', () => {
   it('recognises assistant_disabled', () => {
     expect(isAssistantDisabled(http(409, 'assistant_disabled'))).toBe(true)
     expect(isAssistantDisabled(http(409, 'turn_not_retryable'))).toBe(false)
+  })
+})
+
+describe('classifySendFailure (Step 5.8)', () => {
+  const network = (code: string) => new ApiError({ kind: 'network', code, message: 'x' })
+
+  it.each([
+    ['500 internal_error', http(500, 'internal_error')],
+    ['500 turn_failed', http(500, 'turn_failed')],
+    ['502', http(502, 'http_error')],
+    ['503 service_unavailable', http(503, 'service_unavailable')],
+    ['504', http(504, 'http_error')],
+    ['a timeout', new ApiError({ kind: 'timeout', code: 'timeout', message: 'x' })],
+    ['a connection reset (no response)', network('network_error')],
+    ['an unknown client failure', new ApiError({ kind: 'unknown', code: 'unknown', message: 'x' })],
+    ['a non-ApiError (unreadable answer)', new TypeError('x')],
+    ['a value that is not an error', 'boom'],
+    ['an unexpected 4xx', http(400, 'http_error')],
+    ['a 408 from a proxy', http(408, 'http_error')],
+    ['a 409 with an unknown code', http(409, 'something_new')],
+    ['an http error without a status', new ApiError({ kind: 'http', code: 'http_error', message: 'x' })],
+  ])('%s is unknown: the message may be stored', (_label, error) => {
+    expect(classifySendFailure(error)).toBe('unknown')
+  })
+
+  it.each([
+    ['401', http(401, 'not_authenticated')],
+    ['403', http(403, 'permission_denied')],
+    ['404', http(404, 'not_found')],
+    ['413', http(413, 'payload_too_large')],
+    ['422', http(422, 'validation_error')],
+    ['429', http(429, 'rate_limited', undefined, 30)],
+    ['409 turn_in_progress', http(409, 'turn_in_progress')],
+    ['409 conflict', http(409, 'conflict')],
+    ['an invalid id (refused before any request)', new ApiError({ kind: 'unknown', code: 'invalid_id', message: 'x' })],
+  ])('%s proves nothing was stored', (_label, error) => {
+    expect(classifySendFailure(error)).toBe('not_stored')
+  })
+
+  it('reads a duplicate as stored, with or without details', () => {
+    expect(classifySendFailure(http(409, 'duplicate_message'))).toBe('stored')
+    expect(classifySendFailure(http(409, 'duplicate_message', [{ message_id: 'm', turn_id: null, turn_status: null }]))).toBe(
+      'stored',
+    )
   })
 })
 

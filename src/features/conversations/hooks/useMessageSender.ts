@@ -1,17 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '@/services/api-error'
 import { newClientMessageId, sendMessage } from '../api'
-import { type DuplicateRef, type TurnRef, classifyError, isOutcomeUnknown, readDuplicate, readTurnRef } from '../errors'
+import {
+  type DuplicateRef,
+  type TurnRef,
+  classifyError,
+  classifySendFailure,
+  readDuplicate,
+  readTurnRef,
+} from '../errors'
 import type { Message, SendMessageResult } from '../types'
 
 /**
  * One message the user submitted that the backend has not (yet) confirmed storing.
  *
  * - `sending`: the request is in flight.
- * - `unknown`: no answer came back (network failure or timeout). The backend may have stored it.
- *   It can only be sent again with the **same** `clientMessageId`, which the backend stores once.
- * - `failed`: the backend answered and did not store it (rate limit, validation, conflict, server
- *   error…). It can be sent again, or put back in the composer to edit (a new submission).
+ * - `unknown`: the backend may have stored it (network failure, timeout, any 5xx, an unreadable
+ *   answer: see `classifySendFailure`). It can only be sent again with the **same**
+ *   `clientMessageId`, which the backend stores once; it is never offered for editing.
+ * - `failed`: the backend answered that it did not store it (rate limit, validation, size, 409
+ *   `turn_in_progress` or `conflict`, 401, 403). It can be sent again, or put back in the composer
+ *   to edit (a new submission with a new id).
  *
  * Once the backend confirms the message, it leaves this list and appears as a stored message.
  */
@@ -102,9 +111,8 @@ export function useMessageSender({
       } catch (error) {
         if (!mounted.current) return
         if (error instanceof ApiError && error.kind === 'cancelled') return
-        if (isOutcomeUnknown(error)) {
-          update(message.clientMessageId, { status: 'unknown', error })
-        } else if (readDuplicate(error) || (error instanceof ApiError && error.code === 'duplicate_message')) {
+        const outcome = classifySendFailure(error)
+        if (outcome === 'stored') {
           // Stored by an earlier attempt whose answer was lost: show the stored copy instead.
           try {
             await onAlreadyStored(readDuplicate(error))
@@ -112,13 +120,17 @@ export function useMessageSender({
           } catch (refreshError) {
             if (mounted.current) update(message.clientMessageId, { status: 'unknown', error: refreshError })
           }
-        } else if (classifyError(error) === 'not_found') {
+        } else if (outcome === 'not_stored' && classifyError(error) === 'not_found') {
           onGone()
-        } else {
+        } else if (outcome === 'not_stored') {
           update(message.clientMessageId, { status: 'failed', error })
           // Not stored: the message stays here to send again or edit; the blocking turn is shown.
           if (error instanceof ApiError && error.code === 'turn_in_progress') onTurnInProgress?.(readTurnRef(error))
           if (classifyError(error) === 'forbidden') onForbidden?.()
+        } else {
+          // Maybe stored (network failure, timeout, 5xx, unreadable answer): keep the message and its
+          // id for an explicit "Send again" only, which the backend stores at most once.
+          update(message.clientMessageId, { status: 'unknown', error })
         }
       } finally {
         inFlight.current = false

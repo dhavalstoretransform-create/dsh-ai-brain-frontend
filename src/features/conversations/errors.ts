@@ -73,6 +73,36 @@ export function isOutcomeUnknown(error: unknown): boolean {
   return error instanceof ApiError && (error.kind === 'network' || error.kind === 'timeout')
 }
 
+/**
+ * What a failed send says about the message, for `POST …/messages` only.
+ *
+ * - `stored`: 409 `duplicate_message`. An earlier attempt with this `clientMessageId` was stored.
+ * - `not_stored`: the backend refused before storing anything. Only answers the backend gives
+ *   before it commits the message: 401, 403 and 404 (checked before the route runs or before
+ *   any write), 413 (body refused before the route), 422 (validation, including the length limit),
+ *   429 (rate limit, checked before any lock), 409 `turn_in_progress` (documented: nothing stored)
+ *   and 409 `conflict` (the commit failed and was rolled back). An invalid id is refused locally.
+ * - `unknown`: anything else. The message may have been stored: network failures and timeouts, every
+ *   5xx (with replies on, the backend stores the message before preparing the reply, so a later
+ *   `500 turn_failed` means it **was** stored; a 503 can come from a database lost mid-commit; a
+ *   gateway 502 or 504 says nothing about the backend), any other 4xx or 409 code, and a response
+ *   that could not be read. Such a message may only be sent again with the same `clientMessageId`.
+ */
+export type SendFailureOutcome = 'stored' | 'not_stored' | 'unknown'
+
+const NOT_STORED_STATUSES = new Set([401, 403, 404, 413, 422, 429])
+const NOT_STORED_CONFLICTS = new Set(['turn_in_progress', 'conflict'])
+
+export function classifySendFailure(error: unknown): SendFailureOutcome {
+  if (!(error instanceof ApiError)) return 'unknown'
+  if (error.code === 'duplicate_message') return 'stored'
+  if (error.code === 'invalid_id') return 'not_stored' // refused before any request
+  if (error.kind !== 'http' || error.status === undefined) return 'unknown'
+  if (NOT_STORED_STATUSES.has(error.status)) return 'not_stored'
+  if (error.status === 409 && NOT_STORED_CONFLICTS.has(error.code)) return 'not_stored'
+  return 'unknown'
+}
+
 /** True when the backend refused because the assistant is turned off (only retry says so). */
 export function isAssistantDisabled(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'assistant_disabled'

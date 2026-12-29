@@ -315,13 +315,14 @@ describe('sending', () => {
 
   it('resends a failed message with the same client id, and never by itself', async () => {
     await openChat()
-    sendMessage.mockRejectedValueOnce(http(500, 'internal_error'))
+    // 409 conflict: the backend's commit failed and was rolled back, so nothing was stored.
+    sendMessage.mockRejectedValueOnce(http(409, 'conflict'))
 
     await type('Try me{Enter}')
 
     const status = await screen.findByRole('alert')
     expect(status).toHaveTextContent('Not sent.')
-    expect(status).toHaveTextContent('The service is temporarily unavailable. Please try again shortly.')
+    expect(status).toHaveTextContent('The message could not be saved. Please try again.')
     expect(screen.queryByText(SECRET)).not.toBeInTheDocument()
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(sendMessage).toHaveBeenCalledTimes(1)
@@ -337,7 +338,7 @@ describe('sending', () => {
 
   it('puts a failed message back in the composer to edit, as a new submission', async () => {
     await openChat()
-    sendMessage.mockRejectedValueOnce(http(500, 'internal_error'))
+    sendMessage.mockRejectedValueOnce(http(409, 'conflict'))
     await type('Fix this{Enter}')
     await screen.findByRole('alert')
 
@@ -404,6 +405,173 @@ describe('unknown outcome', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Not confirmed.')
     expect(screen.getByText('Echo')).toBeInTheDocument()
+  })
+})
+
+describe('server errors leave the outcome unknown (Step 5.8)', () => {
+  const SERVER_TEXT = 'The service is temporarily unavailable, so we could not confirm that this message arrived.'
+
+  it.each([
+    ['500 internal_error', http(500, 'internal_error')],
+    ['500 turn_failed (stored, then the reply failed)', http(500, 'turn_failed')],
+    ['502 from a gateway', http(502, 'http_error')],
+    ['503 service_unavailable', http(503, 'service_unavailable')],
+    ['504 from a gateway', http(504, 'http_error')],
+  ])('%s: Not confirmed, Send again only, the message kept', async (_label, error) => {
+    await openChat()
+    sendMessage.mockRejectedValueOnce(error)
+
+    await type('Maybe saved{Enter}')
+
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toHaveTextContent('Not confirmed.')
+    expect(alerts[0]).toHaveTextContent(SERVER_TEXT)
+    expect(alerts[0]).toHaveTextContent('It may already have been saved. Sending it again will not create a second copy.')
+    expect(screen.queryByText(/Not sent/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeEnabled()
+    // The text stays, in its place after the history, and no reply is invented.
+    expect(within(bubbles()[2]!).getByText('Maybe saved')).toBeInTheDocument()
+    expect(labels()).toEqual(['You', 'Assistant', 'You'])
+    expect(screen.queryByText(SECRET)).not.toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['an answer that could not be read', new TypeError('bad body')],
+    ['an unexpected 4xx', http(400, 'http_error')],
+    ['a 409 with an unknown code', http(409, 'something_new')],
+  ])('%s is not confirmed either', async (_label, error) => {
+    await openChat()
+    sendMessage.mockRejectedValueOnce(error)
+
+    await type('Unclear{Enter}')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not confirmed.')
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeEnabled()
+  })
+
+  it('Send again after a 500 reuses the id and text, adds no second message, and settles once stored', async () => {
+    await openChat()
+    sendMessage.mockRejectedValueOnce(http(500, 'turn_failed'))
+    await type('Once only{Enter}')
+    await screen.findByText('Not confirmed.', { exact: false })
+    const first = sendMessage.mock.calls[0]![1]
+
+    const retry = deferred<SendMessageResult>()
+    sendMessage.mockReturnValueOnce(retry.promise)
+    await userEvent.click(screen.getByRole('button', { name: 'Send again' }))
+
+    // While it runs: one message, shown as sending, with no actions to press again.
+    expect(screen.getByText('Sending…')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Send again' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(bubbles()).toHaveLength(3)
+    expect(sendMessage).toHaveBeenCalledTimes(2)
+    expect(sendMessage.mock.calls[1]![1]).toEqual(first)
+
+    await act(async () => retry.resolve(stored('Once only')))
+
+    await waitFor(() => expect(screen.queryByText(/Not confirmed|Sending…/)).not.toBeInTheDocument())
+    expect(screen.getAllByText('Once only')).toHaveLength(1)
+    expect(labels()).toEqual(['You', 'Assistant', 'You'])
+  })
+
+  it('a Send again that fails again keeps the same id and text, still not confirmed', async () => {
+    await openChat()
+    sendMessage.mockRejectedValueOnce(http(502, 'http_error')).mockRejectedValueOnce(timeoutError())
+    await type('Persistent{Enter}')
+    await screen.findByText('Not confirmed.', { exact: false })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Send again' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not confirmed.')
+    expect(sendMessage).toHaveBeenCalledTimes(2)
+    expect(sendMessage.mock.calls[1]![1]).toEqual(sendMessage.mock.calls[0]![1])
+    expect(screen.getAllByText('Persistent')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+  })
+
+  it('after a timeout too, Send again reuses the original id', async () => {
+    await openChat()
+    sendMessage.mockRejectedValueOnce(timeoutError()).mockResolvedValueOnce(stored('Late'))
+    await type('Late{Enter}')
+    await screen.findByText('Not confirmed.', { exact: false })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Send again' }))
+
+    await waitFor(() => expect(screen.queryByText(/Not confirmed/)).not.toBeInTheDocument())
+    expect(sendMessage.mock.calls[1]![1].clientMessageId).toBe(sendMessage.mock.calls[0]![1].clientMessageId)
+  })
+
+  it('a duplicate answer to Send again after a 500 shows the stored copy once', async () => {
+    await openChat()
+    sendMessage.mockRejectedValueOnce(http(500, 'turn_failed'))
+    await type('Stored after all{Enter}')
+    await screen.findByText('Not confirmed.', { exact: false })
+    const firstId = sendMessage.mock.calls[0]![1].clientMessageId
+
+    sendMessage.mockRejectedValueOnce(
+      http(409, 'duplicate_message', { details: [{ message_id: message(3).id, turn_id: null, turn_status: null }] }),
+    )
+    getConversation.mockResolvedValue(conversation({ messageCount: 3 }))
+    listMessages.mockResolvedValue(
+      page([message(1), message(2), message(3, { content: 'Stored after all', clientMessageId: firstId })], 3),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Send again' }))
+
+    await waitFor(() => expect(screen.queryByText(/Not confirmed/)).not.toBeInTheDocument())
+    expect(sendMessage.mock.calls[1]![1].clientMessageId).toBe(firstId)
+    expect(screen.getAllByText('Stored after all')).toHaveLength(1)
+    expect(labels()).toEqual(['You', 'Assistant', 'You'])
+  })
+
+  it('never sends two requests at once: other Send again buttons wait, and a double click sends once', async () => {
+    await openChat()
+    sendMessage.mockRejectedValueOnce(http(500, 'internal_error')).mockRejectedValueOnce(http(504, 'http_error'))
+    await type('First{Enter}')
+    await screen.findByText('Not confirmed.', { exact: false })
+    await type('Second{Enter}')
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Send again' })).toHaveLength(2))
+
+    const retry = deferred<SendMessageResult>()
+    sendMessage.mockReturnValueOnce(retry.promise)
+    await userEvent.dblClick(screen.getAllByRole('button', { name: 'Send again' })[0]!)
+
+    expect(sendMessage).toHaveBeenCalledTimes(3)
+    const waiting = screen.getByRole('button', { name: 'Send again' })
+    expect(waiting).toBeDisabled()
+    await userEvent.click(waiting)
+    expect(sendMessage).toHaveBeenCalledTimes(3)
+
+    await act(async () => retry.resolve(stored('First')))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send again' })).toBeEnabled())
+    expect(screen.getAllByText('Second')).toHaveLength(1)
+  })
+})
+
+describe('refusals that prove nothing was stored stay "Not sent" with Edit (Step 5.8)', () => {
+  it.each([
+    ['422 validation_error', http(422, 'validation_error')],
+    ['413 payload_too_large', http(413, 'payload_too_large')],
+    ['429 rate_limited', http(429, 'rate_limited')],
+    ['409 conflict (rolled back)', http(409, 'conflict')],
+    ['409 turn_in_progress', http(409, 'turn_in_progress')],
+    ['403 permission_denied', http(403, 'permission_denied')],
+  ])('%s', async (_label, error) => {
+    await openChat()
+    sendMessage.mockRejectedValueOnce(error)
+
+    await type('Refused{Enter}')
+
+    const status = await screen.findByRole('alert')
+    expect(status).toHaveTextContent('Not sent.')
+    expect(screen.queryByText(/Not confirmed/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeEnabled()
   })
 })
 
