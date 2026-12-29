@@ -10,6 +10,7 @@ import {
   createConversation,
   deleteConversation,
   getConversation,
+  getLatestTurn,
   getTurn,
   isUuid,
   lastMessagePage,
@@ -359,5 +360,62 @@ describe('turns', () => {
     expect(sent(api).data).toBeUndefined()
     expect(sent(api).timeout).toBe(15_000)
     expect(state).toMatchObject({ turn: { status: 'cancelled' }, assistantMessage: null })
+  })
+})
+
+describe('latest turn', () => {
+  it('reads the latest turn with its reply', async () => {
+    const api = mockApi((config) => respond(config, 200, { turn: turnWire(), assistant_message: assistantMessageWire }))
+
+    const state = await getLatestTurn(CONVERSATION_ID)
+
+    expect(sent(api).method).toBe('get')
+    expect(sent(api).url).toBe(`/conversations/${CONVERSATION_ID}/turns/latest`)
+    expect(state?.turn).toMatchObject({ id: TURN_ID, userMessageId: USER_MESSAGE_ID, status: 'completed' })
+    expect(state?.assistantMessage?.id).toBe(ASSISTANT_MESSAGE_ID)
+  })
+
+  it('returns null when no message has a turn, which is not a missing conversation', async () => {
+    mockApi((config) => respond(config, 200, { turn: null, assistant_message: null }))
+
+    await expect(getLatestTurn(CONVERSATION_ID)).resolves.toBeNull()
+  })
+
+  it('maps a failed turn without a reply', async () => {
+    mockApi((config) =>
+      respond(config, 200, {
+        turn: turnWire({ status: 'failed', assistant_message_id: null, error_code: 'provider_timeout', retryable: true }),
+        assistant_message: null,
+      }),
+    )
+
+    const state = await getLatestTurn(CONVERSATION_ID)
+
+    expect(state).toMatchObject({ turn: { status: 'failed', retryable: true }, assistantMessage: null })
+  })
+
+  it.each([
+    ['not an object', 'oops'],
+    ['an array', []],
+    ['no turn field', { assistant_message: null }],
+    ['a turn missing its message id', { turn: { ...turnWire(), user_message_id: undefined }, assistant_message: null }],
+    ['an unknown status', { turn: turnWire({ status: 'exploded' }), assistant_message: null }],
+    ['a turn of another conversation', { turn: turnWire({ conversation_id: TURN_ID }), assistant_message: null }],
+    ['a reply without a turn', { turn: null, assistant_message: assistantMessageWire }],
+    ['a reply on an unfinished turn', { turn: turnWire({ status: 'processing' }), assistant_message: assistantMessageWire }],
+    ['a reply that is not the turn’s', { turn: turnWire({ assistant_message_id: USER_MESSAGE_ID }), assistant_message: assistantMessageWire }],
+    ['a user message as the reply', { turn: turnWire({ assistant_message_id: USER_MESSAGE_ID }), assistant_message: userMessageWire }],
+  ])('refuses an unexpected answer: %s', async (_label, payload) => {
+    mockApi((config) => respond(config, 200, payload))
+
+    await expect(getLatestTurn(CONVERSATION_ID)).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
+  it('surfaces 404 as an ApiError and never builds a path from a bad id', async () => {
+    const api = mockApi((config) => respond(config, 404, { error: { code: 'not_found', message: 'x' } }))
+
+    await expect(getLatestTurn(CONVERSATION_ID)).rejects.toMatchObject({ status: 404 })
+    await expect(getLatestTurn('../users')).rejects.toMatchObject({ code: 'invalid_id' })
+    expect(api).toHaveBeenCalledTimes(1)
   })
 })

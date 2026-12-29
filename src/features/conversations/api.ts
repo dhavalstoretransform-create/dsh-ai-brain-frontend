@@ -256,6 +256,70 @@ export async function sendMessage(
 
 // --- Turns -------------------------------------------------------------------------------------
 
+interface LatestTurnWire {
+  turn: TurnWire | null
+  assistant_message: MessageWire | null
+}
+
+const TURN_STATUSES: readonly string[] = ['pending', 'processing', 'completed', 'failed', 'cancelled']
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isTurnWire(value: unknown): value is TurnWire {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.conversation_id === 'string' &&
+    typeof value.user_message_id === 'string' &&
+    typeof value.status === 'string' &&
+    TURN_STATUSES.includes(value.status) &&
+    typeof value.attempt_count === 'number' &&
+    typeof value.retryable === 'boolean'
+  )
+}
+
+function isMessageWire(value: unknown): value is MessageWire {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.sequence_number === 'number' &&
+    value.role === 'assistant' &&
+    typeof value.content === 'string'
+  )
+}
+
+function invalidResponse(): ApiError {
+  return new ApiError({ kind: 'unknown', code: 'invalid_response', message: 'The server sent an unexpected answer.' })
+}
+
+/**
+ * The turn of the conversation's highest-numbered user message that has one, with its reply when
+ * completed, or null when no message has a turn (for example, all were sent while replies were off).
+ *
+ * The turn may answer an **older** message than the newest one: show it only with the message whose
+ * id is `turn.userMessageId`. The answer is checked before use, because it decides what the screen
+ * offers: a malformed one, or one for another conversation, is refused with `invalid_response`.
+ */
+export async function getLatestTurn(conversationId: string, signal?: AbortSignal): Promise<TurnState | null> {
+  const { data } = await apiClient.get<unknown>(`${conversationPath(conversationId)}/turns/latest`, { signal })
+  if (!isRecord(data)) throw invalidResponse()
+  const wire = data as Partial<LatestTurnWire>
+  if (wire.turn === null) {
+    if (wire.assistant_message !== null && wire.assistant_message !== undefined) throw invalidResponse()
+    return null
+  }
+  if (!isTurnWire(wire.turn)) throw invalidResponse()
+  if (wire.turn.conversation_id.toLowerCase() !== conversationId.toLowerCase()) throw invalidResponse()
+  const reply = wire.assistant_message ?? null
+  if (reply !== null && !isMessageWire(reply)) throw invalidResponse()
+  if (reply !== null && (wire.turn.status !== 'completed' || reply.id !== wire.turn.assistant_message_id)) {
+    throw invalidResponse()
+  }
+  return toTurnState({ turn: wire.turn, assistant_message: reply })
+}
+
 /** The turn now, with its reply once completed. */
 export async function getTurn(conversationId: string, turnId: string, signal?: AbortSignal): Promise<TurnState> {
   const { data } = await apiClient.get<TurnStateWire>(turnPath(conversationId, turnId), { signal })

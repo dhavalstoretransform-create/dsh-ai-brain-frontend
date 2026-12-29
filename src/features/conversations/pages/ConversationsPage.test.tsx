@@ -22,6 +22,7 @@ vi.mock('../api', async (importOriginal) => {
     getConversation: vi.fn(),
     deleteConversation: vi.fn(),
     listMessages: vi.fn(),
+    getLatestTurn: vi.fn(),
   }
 })
 
@@ -30,6 +31,7 @@ const createConversation = vi.mocked(api.createConversation)
 const getConversation = vi.mocked(api.getConversation)
 const deleteConversation = vi.mocked(api.deleteConversation)
 const listMessages = vi.mocked(api.listMessages)
+const getLatestTurn = vi.mocked(api.getLatestTurn)
 
 const ID_A = '0b9d6f3c-2a4e-4c1b-9f7a-1d2e3f4a5b6c'
 const ID_B = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b'
@@ -136,6 +138,7 @@ const location = () => screen.getByTestId('location').textContent
 beforeEach(() => {
   listConversations.mockResolvedValue(page([]))
   listMessages.mockResolvedValue(page([]))
+  getLatestTurn.mockResolvedValue(null)
 })
 
 describe('conversation list', () => {

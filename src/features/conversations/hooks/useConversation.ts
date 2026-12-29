@@ -61,8 +61,8 @@ function mergeMessages(a: Message[], b: Message[]): Message[] {
  * `invalid_id` and sends no request. History comes oldest first, so the newest page is
  * `lastMessagePage(messageCount)` and "earlier" means lower page numbers.
  *
- * There is no endpoint for a conversation's turns, so a reply that failed or is still in progress
- * before this screen opened cannot be shown here (see the Step 1 audit, Q2).
+ * Turn state is not loaded here: once this hook is `ready`, the screen restores the latest turn
+ * through `useTurns().restore()` (`GET …/turns/latest`, Step 5.3).
  */
 export function useConversation(
   conversationId: string,

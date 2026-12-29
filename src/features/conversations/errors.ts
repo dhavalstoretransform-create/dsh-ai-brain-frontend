@@ -198,3 +198,28 @@ export function describeTurnStatus(turn: Pick<Turn, 'status' | 'errorCode'>): st
       return describeTurnOutcome(turn)
   }
 }
+
+/**
+ * A frontend-written sentence for a failed restore of the latest turn (`GET …/turns/latest`). The
+ * messages are still shown; only the reply's state is missing. 404 never reaches here: it means the
+ * conversation is gone and is handled as such. A missing turn is not an error at all.
+ */
+export function describeRestoreError(error: unknown): string {
+  const lead = 'The status of the latest reply could not be loaded.'
+  if (error instanceof ApiError) {
+    if (error.status === 429 || error.code === 'rate_limited') {
+      const wait = error.retryAfterSeconds === undefined ? 'a minute' : error.retryAfterSeconds === 1 ? '1 second' : `${error.retryAfterSeconds} seconds`
+      return `${lead} Too many requests: please wait ${wait} and try again.`
+    }
+  }
+  switch (classifyError(error)) {
+    case 'session':
+      return 'Your session has ended. Please sign in again.'
+    case 'forbidden':
+      return 'Your account cannot use conversations.'
+    case 'connection':
+      return `${lead} Check your connection and try again.`
+    default:
+      return `${lead} Please try again.`
+  }
+}

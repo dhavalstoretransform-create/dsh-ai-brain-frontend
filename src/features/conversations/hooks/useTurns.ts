@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '@/services/api-error'
-import { cancelTurn, getTurn, retryTurn } from '../api'
+import { cancelTurn, getLatestTurn, getTurn, retryTurn } from '../api'
 import { classifyError, isAssistantDisabled, isOutcomeUnknown, readTurnRef } from '../errors'
 import type { Message, Turn, TurnState } from '../types'
 
@@ -24,6 +24,9 @@ interface UseTurnsOptions {
   onGone: () => void
 }
 
+/** Restoring the latest turn when the screen opens: running, done, or failed (with its error). */
+export type RestoreState = { status: 'idle' | 'loading' | 'done' } | { status: 'error'; error: unknown }
+
 export interface TurnTracker {
   /** Known turns by the id of the user message each answers. A message with no entry has no turn. */
   byMessage: Readonly<Record<string, TrackedTurn>>
@@ -34,6 +37,12 @@ export interface TurnTracker {
   refresh: (turnId: string) => void
   retry: (turnId: string) => void
   cancel: (turnId: string) => void
+  /**
+   * Reads the conversation's latest turn and records it under the message it answers. Called once
+   * when the history is loaded, and again only on request ("Try again"). Never polls.
+   */
+  restore: () => void
+  restoreState: RestoreState
 }
 
 const IN_FLIGHT = new Set<Turn['status']>(['pending', 'processing'])
@@ -46,7 +55,11 @@ const IN_FLIGHT = new Set<Turn['status']>(['pending', 'processing'])
  *   replies were off) have no entry.
  * - **No duplicate requests.** One action per turn at a time (a ref guard, not only a disabled button).
  * - **No stale overwrites.** Every read or action takes a new generation for its turn; a response is
- *   applied only if no newer read, action or send result for that turn started since.
+ *   applied only if no newer read, action or send result for that turn started since. Generations
+ *   come from one counter, so a restore (whose turn is unknown until it answers) is applied only if
+ *   nothing touched that turn after the restore started.
+ * - **Restoration.** `restore()` reads `GET …/turns/latest`. The turn is stored under its own
+ *   `userMessageId`, which may be an older message than the newest one; no turn means nothing to show.
  * - **No polling.** Turns are synchronous on the backend; a processing turn is refreshed only on
  *   request, or once after an action whose outcome is unknown or that a 409 says is out of date.
  * - **Never decided locally.** Retry and cancel are offered from the backend's own fields
@@ -58,7 +71,10 @@ export function useTurns({ conversationId, onReply, onRepliesUnavailable, onGone
   const turnsById = useRef(new Map<string, Turn>())
   const active = useRef(new Set<string>())
   const generation = useRef(new Map<string, number>())
+  const sequence = useRef(0)
+  const restoreToken = useRef(0)
   const controller = useRef<AbortController | null>(null)
+  const [restoreState, setRestoreState] = useState<RestoreState>({ status: 'idle' })
 
   useEffect(() => {
     controller.current = new AbortController()
@@ -66,7 +82,7 @@ export function useTurns({ conversationId, onReply, onRepliesUnavailable, onGone
   }, [])
 
   const nextGeneration = useCallback((turnId: string) => {
-    const value = (generation.current.get(turnId) ?? 0) + 1
+    const value = ++sequence.current
     generation.current.set(turnId, value)
     return value
   }, [])
@@ -199,5 +215,32 @@ export function useTurns({ conversationId, onReply, onRepliesUnavailable, onGone
     [apply, conversationId, nextGeneration, patch, settleFailure],
   )
 
-  return { byMessage, track, load, refresh, retry, cancel }
+  const restore = useCallback(() => {
+    const token = ++sequence.current
+    restoreToken.current = token
+    setRestoreState({ status: 'loading' })
+    const live = () => restoreToken.current === token && controller.current?.signal.aborted === false
+    void getLatestTurn(conversationId, controller.current?.signal)
+      .then((state) => {
+        if (!live()) return
+        setRestoreState({ status: 'done' })
+        if (!state) return // no message has a turn: nothing to restore
+        const turnId = state.turn.id
+        // A send, read or action on this turn after the restore started knows better.
+        if ((generation.current.get(turnId) ?? 0) > token) return
+        nextGeneration(turnId)
+        patch(turnId, { turn: state.turn, busy: null, error: null })
+        if (state.assistantMessage) onReply(state.assistantMessage)
+      })
+      .catch((error: unknown) => {
+        if (!live() || (error instanceof ApiError && error.kind === 'cancelled')) return
+        if (classifyError(error) === 'not_found') {
+          setRestoreState({ status: 'done' })
+          return onGone()
+        }
+        setRestoreState({ status: 'error', error })
+      })
+  }, [conversationId, nextGeneration, onGone, onReply, patch])
+
+  return { byMessage, track, load, refresh, retry, cancel, restore, restoreState }
 }

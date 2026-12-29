@@ -24,6 +24,7 @@ vi.mock('../api', async (importOriginal) => {
     getTurn: vi.fn(),
     retryTurn: vi.fn(),
     cancelTurn: vi.fn(),
+    getLatestTurn: vi.fn(),
   }
 })
 
@@ -34,6 +35,7 @@ const sendMessage = vi.mocked(api.sendMessage)
 const getTurn = vi.mocked(api.getTurn)
 const retryTurn = vi.mocked(api.retryTurn)
 const cancelTurn = vi.mocked(api.cancelTurn)
+const getLatestTurn = vi.mocked(api.getLatestTurn)
 
 const ID_A = '0b9d6f3c-2a4e-4c1b-9f7a-1d2e3f4a5b6c'
 const ID_B = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b'
@@ -188,6 +190,7 @@ function noInternals() {
 
 beforeEach(() => {
   listConversations.mockResolvedValue(page([conversation()], 1, 1, 20))
+  getLatestTurn.mockResolvedValue(null)
 })
 
 describe('turn states under their message', () => {

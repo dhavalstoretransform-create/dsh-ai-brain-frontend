@@ -6,6 +6,7 @@ import { ConversationErrorState, ConversationSkeleton } from '../components/Conv
 import { DeleteConversationDialog, type DeleteOutcome } from '../components/DeleteConversationDialog'
 import { MessageComposer } from '../components/MessageComposer'
 import { MessageList } from '../components/MessageList'
+import { RestoreNotice } from '../components/MessageStatus'
 import { type ConversationsNotice, useConversationsContext } from '../context'
 import { conversationTitle } from '../display'
 import { type DuplicateRef, type TurnRef, classifyError } from '../errors'
@@ -78,7 +79,14 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
   const addReply = useCallback((message: Message) => addMessages([message]), [addMessages])
   const markRepliesUnavailable = useCallback(() => setRepliesUnavailable(true), [])
   const turns = useTurns({ conversationId, onReply: addReply, onRepliesUnavailable: markRepliesUnavailable, onGone: reload })
-  const { track: trackTurn, load: loadTurn } = turns
+  const { track: trackTurn, load: loadTurn, restore: restoreTurn } = turns
+
+  // Once the history is loaded (on open, reload or return), restore the latest turn's state. The
+  // screen is keyed by conversation, so a different conversation gets a fresh tracker; a reload
+  // passes through 'loading' and restores again. Not repeated otherwise: no polling.
+  useEffect(() => {
+    if (view.status === 'ready') restoreTurn()
+  }, [view.status, restoreTurn])
 
   const handleStored = useCallback(
     (result: SendMessageResult) => {
@@ -163,6 +171,7 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
         onResend={sender.resend}
         onEdit={handleEdit}
       />
+      <RestoreNotice state={turns.restoreState} onRetry={restoreTurn} />
       <MessageComposer
         draft={draft}
         onDraftChange={setDraft}

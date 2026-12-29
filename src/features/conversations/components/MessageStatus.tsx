@@ -1,6 +1,12 @@
-import { describeConversationError, describeTurnActionError, describeTurnStatus } from '../errors'
+import {
+  classifyError,
+  describeConversationError,
+  describeRestoreError,
+  describeTurnActionError,
+  describeTurnStatus,
+} from '../errors'
 import type { PendingMessage } from '../hooks/useMessageSender'
-import type { TrackedTurn } from '../hooks/useTurns'
+import type { RestoreState, TrackedTurn } from '../hooks/useTurns'
 import { BubbleFrame } from './MessageBubble'
 
 const action =
@@ -140,6 +146,38 @@ export function TurnStatusLine({ tracked, canRetry, sendInFlight, onRetry, onCan
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * The latest turn's restore, under the history: announced while it runs, and on failure an alert
+ * with "Try again". The messages themselves are already shown either way.
+ */
+export function RestoreNotice({ state, onRetry }: { state: RestoreState; onRetry: () => void }) {
+  if (state.status === 'loading') {
+    return (
+      <span role="status" className="sr-only">
+        Checking the latest reply
+      </span>
+    )
+  }
+  if (state.status !== 'error') return null
+  const session = classifyError(state.error) === 'session'
+  return (
+    <div className="px-4 pb-2 sm:px-6">
+      <div role="alert" className="flex items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        <p className="min-w-0 flex-1">{describeRestoreError(state.error)}</p>
+        {!session && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="shrink-0 rounded font-semibold text-amber-900 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-amber-700"
+          >
+            Try again
+          </button>
+        )}
+      </div>
     </div>
   )
 }

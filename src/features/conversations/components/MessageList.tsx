@@ -107,7 +107,10 @@ export function MessageList({
                   tracked && tracked.turn.userMessageId === message.id ? (
                     <TurnStatusLine
                       tracked={tracked}
-                      canRetry={!repliesUnavailable}
+                      // The backend retries only the reply to the newest message (409 turn_not_latest
+                      // otherwise), and a restored turn can answer an older one. The newest page is
+                      // always loaded, so the last stored message is the conversation's newest.
+                      canRetry={!repliesUnavailable && messages.at(-1)?.id === message.id}
                       sendInFlight={sending}
                       onRetry={() => onRetryTurn(tracked.turn.id)}
                       onCancel={() => onCancelTurn(tracked.turn.id)}

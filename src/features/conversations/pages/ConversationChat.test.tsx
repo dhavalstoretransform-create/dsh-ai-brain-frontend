@@ -20,6 +20,7 @@ vi.mock('../api', async (importOriginal) => {
     getConversation: vi.fn(),
     listMessages: vi.fn(),
     sendMessage: vi.fn(),
+    getLatestTurn: vi.fn(),
   }
 })
 
@@ -27,6 +28,7 @@ const listConversations = vi.mocked(api.listConversations)
 const getConversation = vi.mocked(api.getConversation)
 const listMessages = vi.mocked(api.listMessages)
 const sendMessage = vi.mocked(api.sendMessage)
+const getLatestTurn = vi.mocked(api.getLatestTurn)
 
 const ID_A = '0b9d6f3c-2a4e-4c1b-9f7a-1d2e3f4a5b6c'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -170,6 +172,7 @@ async function type(text: string) {
 
 beforeEach(() => {
   listConversations.mockResolvedValue(page([conversation()], 1, 1, 20))
+  getLatestTurn.mockResolvedValue(null) // no turn to restore (Step 5.3 has its own tests)
 })
 
 describe('message list', () => {
