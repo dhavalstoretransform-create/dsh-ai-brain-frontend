@@ -38,6 +38,11 @@ interface UseMessageSenderOptions {
   onTurnInProgress?: (turn: TurnRef | null) => void
   /** The conversation is gone or not visible (404). */
   onGone: () => void
+  /**
+   * The backend refused the send with 403: the user no longer holds the permission. The message
+   * stays as not sent; this only lets the screen re-check what it shows (capabilities).
+   */
+  onForbidden?: () => void
 }
 
 export interface MessageSender {
@@ -64,6 +69,7 @@ export function useMessageSender({
   onAlreadyStored,
   onTurnInProgress,
   onGone,
+  onForbidden,
 }: UseMessageSenderOptions): MessageSender {
   const [pending, setPending] = useState<PendingMessage[]>([])
   const inFlight = useRef(false)
@@ -112,12 +118,13 @@ export function useMessageSender({
           update(message.clientMessageId, { status: 'failed', error })
           // Not stored: the message stays here to send again or edit; the blocking turn is shown.
           if (error instanceof ApiError && error.code === 'turn_in_progress') onTurnInProgress?.(readTurnRef(error))
+          if (classifyError(error) === 'forbidden') onForbidden?.()
         }
       } finally {
         inFlight.current = false
       }
     },
-    [conversationId, onAlreadyStored, onGone, onStored, onTurnInProgress, update],
+    [conversationId, onAlreadyStored, onForbidden, onGone, onStored, onTurnInProgress, update],
   )
 
   const send = useCallback(

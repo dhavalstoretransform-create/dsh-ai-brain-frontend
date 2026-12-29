@@ -28,6 +28,7 @@ vi.mock('../api', async (importOriginal) => {
     sendMessage: vi.fn(),
     getLatestTurn: vi.fn(),
     retryTurn: vi.fn(),
+    getTurn: vi.fn(),
   }
 })
 
@@ -38,6 +39,8 @@ const getConversation = vi.mocked(api.getConversation)
 const listMessages = vi.mocked(api.listMessages)
 const sendMessage = vi.mocked(api.sendMessage)
 const getLatestTurn = vi.mocked(api.getLatestTurn)
+const retryTurn = vi.mocked(api.retryTurn)
+const getTurn = vi.mocked(api.getTurn)
 
 const ID_A = '0b9d6f3c-2a4e-4c1b-9f7a-1d2e3f4a5b6c'
 const ID_B = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b'
@@ -425,6 +428,82 @@ describe('caching and refresh', () => {
   })
 })
 
+describe('after a 403 on a send or reply action', () => {
+  const FORBIDDEN_TEXT = 'Your account cannot use conversations.'
+  const failedTurn = () =>
+    turn({ status: 'failed', assistantMessageId: null, errorCode: 'provider_timeout', retryable: true, finishedAt: 'x' })
+
+  it('asks for capabilities again and stops saying messaging is available when the backend refuses', async () => {
+    await openA(OFF)
+    await screen.findByRole('note')
+    sendMessage.mockRejectedValueOnce(http(403, 'permission_denied'))
+    getCapabilities.mockRejectedValue(http(403, 'permission_denied'))
+
+    await userEvent.type(input(), 'After demotion{Enter}')
+
+    await waitFor(() => expect(screen.queryByText(REPLIES_UNAVAILABLE_TEXT)).not.toBeInTheDocument())
+    expect(getCapabilities).toHaveBeenCalledTimes(2)
+    // One alert (on the message); the notice says the same politely instead of a second alert.
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByRole('alert')).toHaveTextContent(FORBIDDEN_TEXT)
+    const status = screen.getAllByRole('status').find((element) => element.textContent?.includes(FORBIDDEN_TEXT))
+    expect(status).toBeDefined()
+    expect(screen.getByText('After demotion')).toBeInTheDocument() // the message stays, not sent
+    noInternals()
+  })
+
+  it('keeps the notice when the backend still answers capabilities (it decides, not the screen)', async () => {
+    await openA(OFF)
+    await screen.findByRole('note')
+    sendMessage.mockRejectedValueOnce(http(403, 'permission_denied'))
+    getCapabilities.mockResolvedValue(OFF)
+
+    await userEvent.type(input(), 'One{Enter}')
+
+    await waitFor(() => expect(getCapabilities).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('note')).toHaveTextContent(REPLIES_UNAVAILABLE_TEXT))
+  })
+
+  it('does not ask again for a send that failed for another reason', async () => {
+    await openA(OFF)
+    await screen.findByRole('note')
+    sendMessage.mockRejectedValueOnce(http(500, 'internal_error'))
+
+    await userEvent.type(input(), 'One{Enter}')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('temporarily unavailable')
+    expect(getCapabilities).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('note')).toHaveTextContent(REPLIES_UNAVAILABLE_TEXT)
+  })
+
+  it('asks again after a 403 on Retry', async () => {
+    await openA(ON)
+    sendMessage.mockResolvedValueOnce(stored('Question', { turn: failedTurn() }))
+    await userEvent.type(input(), 'Question{Enter}')
+    retryTurn.mockRejectedValueOnce(http(403, 'permission_denied'))
+    getCapabilities.mockRejectedValue(http(403, 'permission_denied'))
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry reply' }))
+
+    await waitFor(() => expect(getCapabilities).toHaveBeenCalledTimes(2))
+    expect(await screen.findByRole('alert')).toHaveTextContent(FORBIDDEN_TEXT)
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('asks again after a 403 on Check again', async () => {
+    await openA(ON)
+    sendMessage.mockResolvedValueOnce(stored('Question', { turn: turn({ status: 'processing', assistantMessageId: null, finishedAt: null }) }))
+    await userEvent.type(input(), 'Question{Enter}')
+    getTurn.mockRejectedValueOnce(http(403, 'permission_denied'))
+    getCapabilities.mockRejectedValue(http(403, 'permission_denied'))
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Check again' }))
+
+    await waitFor(() => expect(getCapabilities).toHaveBeenCalledTimes(2))
+    expect(screen.queryByText(REPLIES_UNAVAILABLE_TEXT)).not.toBeInTheDocument()
+  })
+})
+
 describe('useCapabilities', () => {
   function authValue(userId: string): AuthContextValue {
     const state = authenticated({ permissions: ['conversations.use'] })
@@ -477,6 +556,28 @@ describe('useCapabilities', () => {
     getCapabilities.mockRejectedValueOnce(http(500, 'internal_error'))
     await act(async () => hook.result.current.refresh())
     expect(hook.result.current).toMatchObject({ availability: 'available', error: null, loading: false })
+  })
+
+  it.each([
+    ['403', http(403, 'permission_denied'), 'unknown'],
+    ['401', http(401, 'not_authenticated'), 'unknown'],
+    ['a network failure', new ApiError({ kind: 'network', code: 'network_error', message: 'x' }), 'unavailable'],
+    ['a server error', http(500, 'internal_error'), 'unavailable'],
+  ])('a refresh failing with %s leaves availability %s', async (_label, error, expected) => {
+    getCapabilities.mockResolvedValueOnce(OFF)
+    const { hook } = setup()
+    await waitFor(() => expect(hook.result.current.availability).toBe('unavailable'))
+
+    getCapabilities.mockRejectedValueOnce(error)
+    await act(async () => hook.result.current.refresh())
+
+    expect(hook.result.current.availability).toBe(expected)
+    expect(hook.result.current.loading).toBe(false)
+    if (expected === 'unknown') {
+      expect(hook.result.current).toMatchObject({ capabilities: null, error, maxChars: api.FALLBACK_MESSAGE_MAX_CHARS })
+    } else {
+      expect(hook.result.current.error).toBeNull()
+    }
   })
 
   it('asks again for a different user and never shows the previous user’s answer', async () => {

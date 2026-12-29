@@ -12,9 +12,17 @@ export const REPLIES_UNAVAILABLE_TEXT =
  * - available: nothing (a reply is still not promised: the send result and turn decide);
  * - unknown, loading: announced to screen readers only;
  * - unknown, failed: a notice with "Try again" (none for an ended session). It never implies that
- *   replies are on.
+ *   replies are on. When the failure follows a refusal the screen already announced as an alert
+ *   (a 403 on a send or reply action), `alreadyAnnounced` makes it a polite status instead, so
+ *   the same refusal is not announced twice.
  */
-export function CapabilitiesNotice({ capabilities }: { capabilities: CapabilitiesView }) {
+export function CapabilitiesNotice({
+  capabilities,
+  alreadyAnnounced = false,
+}: {
+  capabilities: CapabilitiesView
+  alreadyAnnounced?: boolean
+}) {
   if (capabilities.availability === 'unavailable') {
     return (
       <div className="shrink-0 border-b border-sky-100 bg-sky-50 px-4 py-2 sm:px-6">
@@ -36,7 +44,10 @@ export function CapabilitiesNotice({ capabilities }: { capabilities: Capabilitie
   const session = classifyError(capabilities.error) === 'session'
   return (
     <div className="shrink-0 border-b border-amber-100 bg-amber-50 px-4 py-2 sm:px-6">
-      <div role="alert" className="mx-auto flex w-full max-w-3xl items-start gap-2 text-sm text-amber-800">
+      <div
+        role={alreadyAnnounced ? 'status' : 'alert'}
+        className="mx-auto flex w-full max-w-3xl items-start gap-2 text-sm text-amber-800"
+      >
         <p className="min-w-0 flex-1">{describeCapabilitiesError(capabilities.error)}</p>
         {!session && (
           <button

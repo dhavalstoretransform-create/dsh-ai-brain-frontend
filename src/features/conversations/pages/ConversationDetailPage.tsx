@@ -69,6 +69,8 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [draft, setDraft] = useState('')
   const [repliesUnavailable, setRepliesUnavailable] = useState(false)
+  // A send or reply action was refused with 403 (already shown as an alert on that message or turn).
+  const [forbiddenSeen, setForbiddenSeen] = useState(false)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const { remove } = list
   const { addMessages, refreshLatest, reload } = view
@@ -85,7 +87,20 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
     setRepliesUnavailable(true)
     if (availability === 'available') refreshCapabilities()
   }, [availability, refreshCapabilities])
-  const turns = useTurns({ conversationId, onReply: addReply, onRepliesUnavailable: markRepliesUnavailable, onGone: reload })
+  // A 403 on a send or reply action: the permission is gone, so what capabilities said may no longer
+  // apply. Ask the backend again; its answer (403 → the notice stops saying messaging is available,
+  // 200 → unchanged) decides. Nothing is hidden or decided here.
+  const handleForbidden = useCallback(() => {
+    setForbiddenSeen(true)
+    refreshCapabilities()
+  }, [refreshCapabilities])
+  const turns = useTurns({
+    conversationId,
+    onReply: addReply,
+    onRepliesUnavailable: markRepliesUnavailable,
+    onGone: reload,
+    onForbidden: handleForbidden,
+  })
   const { track: trackTurn, load: loadTurn, restore: restoreTurn } = turns
 
   // Once the history is loaded (on open, reload or return), restore the latest turn's state. The
@@ -136,6 +151,7 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
     onAlreadyStored: handleAlreadyStored,
     onTurnInProgress: handleTurnInProgress,
     onGone: reload,
+    onForbidden: handleForbidden,
   })
 
   function handleSend(content: string) {
@@ -168,7 +184,7 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
   return (
     <div className="flex h-full flex-col">
       <ConversationHeader conversation={conversation} onDelete={() => setConfirmingDelete(true)} />
-      <CapabilitiesNotice capabilities={capabilities} />
+      <CapabilitiesNotice capabilities={capabilities} alreadyAnnounced={forbiddenSeen} />
       <MessageList
         messages={view.messages}
         pending={sender.pending}

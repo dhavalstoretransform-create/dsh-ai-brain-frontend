@@ -22,6 +22,11 @@ interface UseTurnsOptions {
   onRepliesUnavailable: () => void
   /** The conversation is gone or not visible (404). */
   onGone: () => void
+  /**
+   * A reply action (check again, retry, cancel) was refused with 403: the user no longer holds the
+   * permission. The error is still shown on the turn; this only lets the screen re-check capabilities.
+   */
+  onForbidden?: () => void
 }
 
 /** Restoring the latest turn when the screen opens: running, done, or failed (with its error). */
@@ -65,7 +70,13 @@ const IN_FLIGHT = new Set<Turn['status']>(['pending', 'processing'])
  * - **Never decided locally.** Retry and cancel are offered from the backend's own fields
  *   (`retryable`, `status`); the backend re-checks everything and its answer wins.
  */
-export function useTurns({ conversationId, onReply, onRepliesUnavailable, onGone }: UseTurnsOptions): TurnTracker {
+export function useTurns({
+  conversationId,
+  onReply,
+  onRepliesUnavailable,
+  onGone,
+  onForbidden,
+}: UseTurnsOptions): TurnTracker {
   const [byMessage, setByMessage] = useState<Record<string, TrackedTurn>>({})
   // Mirrors of state for synchronous checks inside callbacks (guards and lookups).
   const turnsById = useRef(new Map<string, Turn>())
@@ -131,9 +142,10 @@ export function useTurns({ conversationId, onReply, onRepliesUnavailable, onGone
         if (!isCurrent(turnId, token) || (error instanceof ApiError && error.kind === 'cancelled')) return
         if (classifyError(error) === 'not_found') return onGone()
         patch(turnId, quiet ? { busy: null } : { busy: null, error: { action: 'refresh', cause: error } })
+        if (classifyError(error) === 'forbidden') onForbidden?.()
       }
     },
-    [apply, conversationId, nextGeneration, onGone, patch],
+    [apply, conversationId, nextGeneration, onForbidden, onGone, patch],
   )
 
   const refresh = useCallback(
@@ -169,6 +181,7 @@ export function useTurns({ conversationId, onReply, onRepliesUnavailable, onGone
       if (!isCurrent(turnId, token) || (error instanceof ApiError && error.kind === 'cancelled')) return
       if (classifyError(error) === 'not_found') return onGone()
       patch(turnId, { busy: null, error: { action, cause: error } })
+      if (classifyError(error) === 'forbidden') onForbidden?.()
       if (action === 'retry' && isAssistantDisabled(error)) onRepliesUnavailable()
       const stale = error instanceof ApiError && error.status === 409
       if (isOutcomeUnknown(error) || stale) {
@@ -178,7 +191,7 @@ export function useTurns({ conversationId, onReply, onRepliesUnavailable, onGone
         if (other && other.turnId !== turnId) load(other.turnId)
       }
     },
-    [load, onGone, onRepliesUnavailable, patch, read],
+    [load, onForbidden, onGone, onRepliesUnavailable, patch, read],
   )
 
   const retry = useCallback(
