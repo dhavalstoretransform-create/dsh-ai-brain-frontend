@@ -588,6 +588,42 @@ describe('backend refusals', () => {
     expect(sendMessage).toHaveBeenCalledTimes(1)
   })
 
+  it('offers no Send again when the usage limit is reached, only Edit, and never resends (Phase 1.4.7)', async () => {
+    await openChat()
+    sendMessage.mockRejectedValueOnce(http(429, 'usage_limit_reached', { details: [{ retryable: false }] }))
+
+    await type('Over{Enter}')
+
+    const status = await screen.findByRole('alert')
+    expect(status).toHaveTextContent('You have reached your usage limit for now, so this message was not sent.')
+    expect(status).not.toHaveTextContent(SECRET)
+    expect(screen.queryByRole('button', { name: 'Send again' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers a manual Send again when the assistant is busy, with the wait, and does not retry by itself', async () => {
+    await openChat()
+    sendMessage.mockRejectedValueOnce(
+      http(429, 'provider_capacity_reached', { details: [{ retryable: true }], retryAfterSeconds: 120 }),
+    )
+
+    await type('Busy{Enter}')
+
+    const status = await screen.findByRole('alert')
+    expect(status).toHaveTextContent(
+      'The assistant is busy right now, so this message was not sent. Please try again in 2 minutes.',
+    )
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+    const again = screen.getByRole('button', { name: 'Send again' })
+    expect(again).toBeEnabled()
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+
+    sendMessage.mockResolvedValueOnce(stored('Busy'))
+    await userEvent.click(again)
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+  })
+
   it('treats a duplicate on first send as already stored and reloads the newest messages', async () => {
     await openChat()
     sendMessage.mockRejectedValueOnce(http(409, 'duplicate_message'))

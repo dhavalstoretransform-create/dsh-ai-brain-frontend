@@ -103,6 +103,18 @@ export function classifySendFailure(error: unknown): SendFailureOutcome {
   return 'unknown'
 }
 
+/**
+ * Whether the backend says sending again later can succeed (`details: [{ retryable }]`, given with the
+ * 429 usage refusals). Undefined when it does not say: the caller keeps its usual behaviour.
+ */
+export function readRetryable(error: unknown): boolean | undefined {
+  if (!(error instanceof ApiError)) return undefined
+  for (const detail of error.details) {
+    if (typeof detail.retryable === 'boolean') return detail.retryable
+  }
+  return undefined
+}
+
 /** True when the backend refused because the assistant is turned off (only retry says so). */
 export function isAssistantDisabled(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'assistant_disabled'
@@ -121,6 +133,25 @@ const CODE_TEXT: Record<string, string> = {
   turn_not_latest: 'Only the reply to the latest message can be retried.',
   assistant_disabled: 'Replies are not available at the moment.',
   conflict: 'The message could not be saved. Please try again.',
+  usage_limit_reached: 'You have reached your usage limit for now, so this message was not sent.',
+}
+
+/** A wait in words: seconds under a minute, else minutes under an hour, else hours (rounded up). */
+function waitText(seconds: number): string {
+  if (seconds < 60) return seconds === 1 ? '1 second' : `${seconds} seconds`
+  if (seconds < 3600) {
+    const minutes = Math.ceil(seconds / 60)
+    return minutes === 1 ? '1 minute' : `${minutes} minutes`
+  }
+  const hours = Math.ceil(seconds / 3600)
+  return hours === 1 ? '1 hour' : `${hours} hours`
+}
+
+function capacityText(retryAfterSeconds: number | undefined): string {
+  const lead = 'The assistant is busy right now, so this message was not sent.'
+  return retryAfterSeconds === undefined
+    ? `${lead} Please try again later.`
+    : `${lead} Please try again in ${waitText(retryAfterSeconds)}.`
 }
 
 function rateLimitText(retryAfterSeconds: number | undefined): string {
@@ -135,6 +166,9 @@ export function describeConversationError(error: unknown): string {
   // Network and timeout messages are written by toApiError, not by the backend.
   if (error.kind === 'network' || error.kind === 'timeout') return error.message
   if (error.kind === 'cancelled') return 'The request was cancelled.'
+  // The usage refusals are 429s too, but not about sending too quickly.
+  if (error.code === 'usage_limit_reached') return CODE_TEXT.usage_limit_reached!
+  if (error.code === 'provider_capacity_reached') return capacityText(error.retryAfterSeconds)
   if (error.code === 'rate_limited' || error.status === 429) return rateLimitText(error.retryAfterSeconds)
   if (error.code === 'validation_error' || error.status === 422) {
     return error.fieldErrors.some((detail) => detail.field.endsWith('content'))
@@ -166,6 +200,10 @@ export function describeTurnOutcome(turn: Pick<Turn, 'status' | 'errorCode'>): s
       return 'This conversation has expired.'
     case 'owner_unauthorized':
       return 'Your account cannot receive replies at the moment.'
+    case 'usage_limit_reached':
+      return 'You have reached your usage limit for now, so no reply was prepared.'
+    case 'provider_capacity_reached':
+      return 'The assistant was busy, so no reply was prepared.'
     default:
       return 'The reply could not be prepared.'
   }

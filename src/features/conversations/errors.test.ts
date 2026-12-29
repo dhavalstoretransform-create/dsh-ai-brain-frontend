@@ -7,6 +7,7 @@ import {
   isAssistantDisabled,
   isOutcomeUnknown,
   readDuplicate,
+  readRetryable,
   readTurnRef,
 } from './errors'
 
@@ -155,6 +156,27 @@ describe('describeConversationError', () => {
     expect(describeConversationError(http(429, 'rate_limited'))).toContain('a minute')
   })
 
+  it('words the usage refusals as their own 429s, not as sending too quickly (Phase 1.4.7)', () => {
+    const limit = describeConversationError(http(429, 'usage_limit_reached', [{ retryable: false }]))
+    expect(limit).toBe('You have reached your usage limit for now, so this message was not sent.')
+    expect(limit).not.toMatch(/too quickly|try again in/)
+
+    const busy = 'The assistant is busy right now, so this message was not sent.'
+    expect(describeConversationError(http(429, 'provider_capacity_reached', [{ retryable: true }]))).toBe(
+      `${busy} Please try again later.`,
+    )
+    expect(describeConversationError(http(429, 'provider_capacity_reached', undefined, 45))).toBe(
+      `${busy} Please try again in 45 seconds.`,
+    )
+    expect(describeConversationError(http(429, 'provider_capacity_reached', undefined, 118))).toContain('in 2 minutes.')
+    expect(describeConversationError(http(429, 'provider_capacity_reached', undefined, 60))).toContain('in 1 minute.')
+    expect(describeConversationError(http(429, 'provider_capacity_reached', undefined, 86_300))).toContain('in 24 hours.')
+    expect(describeConversationError(http(429, 'provider_capacity_reached', undefined, 3600))).toContain('in 1 hour.')
+    // A 429 with a code the frontend does not know keeps the safe rate-limit wording.
+    expect(describeConversationError(http(429, 'brand_new_limit'))).toMatch(/too quickly/)
+    expect(describeConversationError(http(429, 'brand_new_limit'))).not.toContain('BACKEND TEXT')
+  })
+
   it('explains a refused message without echoing details', () => {
     expect(
       describeConversationError(http(422, 'validation_error', [{ field: 'body.content', message: 'BACKEND TEXT' }])),
@@ -173,6 +195,17 @@ describe('describeConversationError', () => {
   })
 })
 
+describe('readRetryable (Phase 1.4.7)', () => {
+  it('reads the retryable flag from details, and is undefined when the backend does not say', () => {
+    expect(readRetryable(http(429, 'usage_limit_reached', [{ retryable: false }]))).toBe(false)
+    expect(readRetryable(http(429, 'provider_capacity_reached', [{ retryable: true }]))).toBe(true)
+    expect(readRetryable(http(429, 'rate_limited'))).toBeUndefined()
+    expect(readRetryable(http(429, 'usage_limit_reached', [{ retryable: 'no' }]))).toBeUndefined()
+    expect(readRetryable(new Error('boom'))).toBeUndefined()
+    expect(readRetryable(null)).toBeUndefined()
+  })
+})
+
 describe('describeTurnOutcome', () => {
   it('says nothing for turns that are completed or still running', () => {
     expect(describeTurnOutcome({ status: 'completed', errorCode: null })).toBeNull()
@@ -186,5 +219,7 @@ describe('describeTurnOutcome', () => {
     expect(describeTurnOutcome({ status: 'failed', errorCode: 'conversation_advanced' })).toMatch(/newer message/)
     expect(describeTurnOutcome({ status: 'failed', errorCode: 'processing_error' })).toBe('The reply could not be prepared.')
     expect(describeTurnOutcome({ status: 'failed', errorCode: 'brand_new_code' })).toBe('The reply could not be prepared.')
+    expect(describeTurnOutcome({ status: 'failed', errorCode: 'usage_limit_reached' })).toMatch(/usage limit/)
+    expect(describeTurnOutcome({ status: 'failed', errorCode: 'provider_capacity_reached' })).toMatch(/was busy/)
   })
 })

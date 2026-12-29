@@ -5,6 +5,7 @@ import {
   describeRestoreError,
   describeTurnActionError,
   describeTurnStatus,
+  readRetryable,
 } from '../errors'
 import type { PendingMessage } from '../hooks/useMessageSender'
 import type { RestoreState, TrackedTurn } from '../hooks/useTurns'
@@ -68,6 +69,8 @@ interface PendingMessageBubbleProps {
  */
 export function PendingMessageBubble({ message, busy, onResend, onEdit }: PendingMessageBubbleProps) {
   const settled = message.status !== 'sending'
+  // A refusal the backend marks not retryable (429 usage_limit_reached) offers Edit only.
+  const canSendAgain = readRetryable(message.error) !== false
   return (
     <BubbleFrame
       role="user"
@@ -80,9 +83,11 @@ export function PendingMessageBubble({ message, busy, onResend, onEdit }: Pendin
           </p>
           {settled && (
             <div className="-ml-2 mt-1 flex flex-wrap gap-1">
-              <button type="button" className={action} onClick={onResend} disabled={busy}>
-                Send again
-              </button>
+              {canSendAgain && (
+                <button type="button" className={action} onClick={onResend} disabled={busy}>
+                  Send again
+                </button>
+              )}
               {message.status === 'failed' && (
                 <button type="button" className={action} onClick={onEdit} disabled={busy}>
                   Edit
