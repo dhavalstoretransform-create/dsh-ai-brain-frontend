@@ -92,6 +92,17 @@ export interface SendMessageResult {
   turn: Turn | null
 }
 
+/**
+ * `GET /conversations/capabilities`: what the backend says a client may rely on before sending.
+ * Product facts only, never permissions: every call is still authorized by the backend.
+ */
+export interface ConversationCapabilities {
+  /** Whether a sent message gets a reply (a turn) at all. The send result and turn stay authoritative. */
+  assistantReplies: boolean
+  /** The longest message the backend accepts, in characters after trimming. */
+  messageMaxChars: number
+}
+
 /** A turn and, once completed, its reply (reading, retrying or cancelling a turn). */
 export interface TurnState {
   turn: Turn

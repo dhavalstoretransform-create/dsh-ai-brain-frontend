@@ -223,3 +223,20 @@ export function describeRestoreError(error: unknown): string {
       return `${lead} Please try again.`
   }
 }
+
+/**
+ * A frontend-written sentence for capabilities that could not be loaded. Whether replies are on is
+ * then unknown, which is never shown as "available"; messages can still be sent.
+ */
+export function describeCapabilitiesError(error: unknown): string {
+  switch (classifyError(error)) {
+    case 'session':
+      return 'Your session has ended. Please sign in again.'
+    case 'forbidden':
+      return 'Your account cannot use conversations.'
+    case 'connection':
+      return 'We could not check whether assistant replies are available. Check your connection. You can still send messages.'
+    default:
+      return 'We could not check whether assistant replies are available. You can still send messages.'
+  }
+}

@@ -1,14 +1,13 @@
 import { type FormEvent, type KeyboardEvent, type Ref, useId } from 'react'
 import { Textarea } from '@/components/ui/Textarea'
-import { MESSAGE_MAX_CHARS } from '../api'
 import { type DraftProblem, checkDraft } from '../draft'
 
 const number = new Intl.NumberFormat('en')
 
-function problemText(problem: Exclude<DraftProblem, null>, length: number): string {
+function problemText(problem: Exclude<DraftProblem, null>, length: number, maxChars: number): string {
   if (problem === 'control_characters') return 'This message contains characters that cannot be sent.'
-  const over = length - MESSAGE_MAX_CHARS
-  return `This message is ${number.format(over)} ${over === 1 ? 'character' : 'characters'} too long. The limit is ${number.format(MESSAGE_MAX_CHARS)}.`
+  const over = length - maxChars
+  return `This message is ${number.format(over)} ${over === 1 ? 'character' : 'characters'} too long. The limit is ${number.format(maxChars)}.`
 }
 
 interface MessageInputProps {
@@ -18,6 +17,8 @@ interface MessageInputProps {
   /** Sending is blocked (a send is in flight); typing is still allowed. */
   sendDisabled: boolean
   problem: DraftProblem
+  /** The backend's message limit (capabilities), for the counter and the too-long text. */
+  maxChars: number
   textareaRef?: Ref<HTMLTextAreaElement>
 }
 
@@ -25,7 +26,15 @@ interface MessageInputProps {
  * The text field and send button. Enter sends, Shift+Enter starts a new line, and Enter while an
  * input method is composing (e.g. Japanese) is left alone. The counter appears near the limit.
  */
-export function MessageInput({ value, onChange, onSubmit, sendDisabled, problem, textareaRef }: MessageInputProps) {
+export function MessageInput({
+  value,
+  onChange,
+  onSubmit,
+  sendDisabled,
+  problem,
+  maxChars,
+  textareaRef,
+}: MessageInputProps) {
   const ids = { input: useId(), problem: useId(), hint: useId() }
   const length = value.trim().length
   const canSend = length > 0 && problem === null && !sendDisabled
@@ -74,16 +83,16 @@ export function MessageInput({ value, onChange, onSubmit, sendDisabled, problem,
       <div className="mt-1.5 flex min-h-5 items-start justify-between gap-3 px-1 text-xs">
         {problem ? (
           <p id={ids.problem} role="alert" className="text-red-600">
-            {problemText(problem, length)}
+            {problemText(problem, length, maxChars)}
           </p>
         ) : (
           <p id={ids.hint} className="hidden text-slate-500 sm:block">
             Enter to send · Shift+Enter for a new line
           </p>
         )}
-        {length > MESSAGE_MAX_CHARS * 0.9 && (
-          <p className={`shrink-0 tabular-nums ${length > MESSAGE_MAX_CHARS ? 'text-red-600' : 'text-slate-500'}`}>
-            {number.format(length)} / {number.format(MESSAGE_MAX_CHARS)}
+        {length > maxChars * 0.9 && (
+          <p className={`shrink-0 tabular-nums ${length > maxChars ? 'text-red-600' : 'text-slate-500'}`}>
+            {number.format(length)} / {number.format(maxChars)}
           </p>
         )}
       </div>
@@ -97,6 +106,8 @@ interface MessageComposerProps {
   /** Called with the trimmed text when the user sends a valid message. */
   onSend: (content: string) => void
   sending: boolean
+  /** The backend's message limit (capabilities), or the fallback while it is unknown. */
+  maxChars: number
   textareaRef?: Ref<HTMLTextAreaElement>
 }
 
@@ -105,8 +116,8 @@ interface MessageComposerProps {
  * moves into the history as a pending message). Sending is refused while a send is in flight, so a
  * double click or a held Enter sends once.
  */
-export function MessageComposer({ draft, onDraftChange, onSend, sending, textareaRef }: MessageComposerProps) {
-  const problem = checkDraft(draft)
+export function MessageComposer({ draft, onDraftChange, onSend, sending, maxChars, textareaRef }: MessageComposerProps) {
+  const problem = checkDraft(draft, maxChars)
   return (
     <div className="shrink-0 border-t border-slate-200 bg-white px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
       <MessageInput
@@ -115,6 +126,7 @@ export function MessageComposer({ draft, onDraftChange, onSend, sending, textare
         onSubmit={() => onSend(draft.trim())}
         sendDisabled={sending}
         problem={problem}
+        maxChars={maxChars}
         textareaRef={textareaRef}
       />
     </div>

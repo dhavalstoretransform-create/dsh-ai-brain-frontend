@@ -25,6 +25,7 @@ vi.mock('../api', async (importOriginal) => {
     getTurn: vi.fn(),
     retryTurn: vi.fn(),
     cancelTurn: vi.fn(),
+    getCapabilities: vi.fn(),
   }
 })
 
@@ -36,6 +37,7 @@ const getLatestTurn = vi.mocked(api.getLatestTurn)
 const getTurn = vi.mocked(api.getTurn)
 const retryTurn = vi.mocked(api.retryTurn)
 const cancelTurn = vi.mocked(api.cancelTurn)
+const getCapabilities = vi.mocked(api.getCapabilities)
 
 const ID_A = '0b9d6f3c-2a4e-4c1b-9f7a-1d2e3f4a5b6c'
 const ID_B = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b'
@@ -166,6 +168,7 @@ function noInternals() {
 }
 
 beforeEach(() => {
+  getCapabilities.mockResolvedValue({ assistantReplies: true, messageMaxChars: 4000 })
   listConversations.mockResolvedValue(page([conversation(), conversation({ id: ID_B, title: 'Evening notes' })], 2, 1, 20))
 })
 

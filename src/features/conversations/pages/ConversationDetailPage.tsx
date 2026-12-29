@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { IconButton } from '@/components/ui/IconButton'
 import { formatDate, formatDateTime, formatRelativeTime } from '@/utils/format-time'
+import { CapabilitiesNotice } from '../components/CapabilitiesNotice'
 import { ConversationErrorState, ConversationSkeleton } from '../components/ConversationStates'
 import { DeleteConversationDialog, type DeleteOutcome } from '../components/DeleteConversationDialog'
 import { MessageComposer } from '../components/MessageComposer'
@@ -62,7 +63,7 @@ export function ConversationDetailPage() {
  * the same) is also dropped from the sidebar list.
  */
 function ConversationScreen({ conversationId }: { conversationId: string }) {
-  const { list } = useConversationsContext()
+  const { list, capabilities } = useConversationsContext()
   const navigate = useNavigate()
   const view = useConversation(conversationId)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -71,13 +72,19 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
   const textarea = useRef<HTMLTextAreaElement>(null)
   const { remove } = list
   const { addMessages, refreshLatest, reload } = view
+  const { availability, refresh: refreshCapabilities } = capabilities
 
   useEffect(() => {
     if (view.status === 'error' && classifyError(view.error) === 'not_found') remove(conversationId)
   }, [view.status, view.error, conversationId, remove])
 
   const addReply = useCallback((message: Message) => addMessages([message]), [addMessages])
-  const markRepliesUnavailable = useCallback(() => setRepliesUnavailable(true), [])
+  // A retry refused with assistant_disabled: replies are off now. If capabilities said otherwise,
+  // the backend's configuration changed, so ask for them again (once; never polled).
+  const markRepliesUnavailable = useCallback(() => {
+    setRepliesUnavailable(true)
+    if (availability === 'available') refreshCapabilities()
+  }, [availability, refreshCapabilities])
   const turns = useTurns({ conversationId, onReply: addReply, onRepliesUnavailable: markRepliesUnavailable, onGone: reload })
   const { track: trackTurn, load: loadTurn, restore: restoreTurn } = turns
 
@@ -92,10 +99,16 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
     (result: SendMessageResult) => {
       addMessages(storedMessages(result))
       // No turn and no reply: the assistant is switched off. Say so once; never fake a reply.
-      if (result.turn === null && result.assistantMessage === null) setRepliesUnavailable(true)
+      const noReply = result.turn === null && result.assistantMessage === null
+      if (noReply) setRepliesUnavailable(true)
       if (result.turn) trackTurn(result.turn)
+      // The send result outranks capabilities. When they disagree, the backend's configuration
+      // changed since capabilities were read: ask again so the notice and the limit follow.
+      if ((noReply && availability === 'available') || (result.turn && availability === 'unavailable')) {
+        refreshCapabilities()
+      }
     },
-    [addMessages, trackTurn],
+    [addMessages, availability, refreshCapabilities, trackTurn],
   )
 
   // A resend that was already stored: show the stored copy, and its turn when it has one.
@@ -155,6 +168,7 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
   return (
     <div className="flex h-full flex-col">
       <ConversationHeader conversation={conversation} onDelete={() => setConfirmingDelete(true)} />
+      <CapabilitiesNotice capabilities={capabilities} />
       <MessageList
         messages={view.messages}
         pending={sender.pending}
@@ -162,7 +176,8 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
         onRetryTurn={turns.retry}
         onCancelTurn={turns.cancel}
         onRefreshTurn={turns.refresh}
-        repliesUnavailable={repliesUnavailable}
+        repliesUnavailable={repliesUnavailable || availability === 'unavailable'}
+        repliesNoticeShown={availability === 'unavailable'}
         hasEarlier={view.hasEarlier}
         loadingEarlier={view.loadingEarlier}
         loadEarlierError={view.loadEarlierError}
@@ -177,6 +192,7 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
         onDraftChange={setDraft}
         onSend={handleSend}
         sending={sender.sending}
+        maxChars={capabilities.maxChars}
         textareaRef={textarea}
       />
       {confirmingDelete && (

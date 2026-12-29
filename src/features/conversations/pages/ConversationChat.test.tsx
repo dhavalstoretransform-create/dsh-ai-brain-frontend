@@ -21,6 +21,7 @@ vi.mock('../api', async (importOriginal) => {
     listMessages: vi.fn(),
     sendMessage: vi.fn(),
     getLatestTurn: vi.fn(),
+    getCapabilities: vi.fn(),
   }
 })
 
@@ -29,6 +30,7 @@ const getConversation = vi.mocked(api.getConversation)
 const listMessages = vi.mocked(api.listMessages)
 const sendMessage = vi.mocked(api.sendMessage)
 const getLatestTurn = vi.mocked(api.getLatestTurn)
+const getCapabilities = vi.mocked(api.getCapabilities)
 
 const ID_A = '0b9d6f3c-2a4e-4c1b-9f7a-1d2e3f4a5b6c'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -171,6 +173,7 @@ async function type(text: string) {
 }
 
 beforeEach(() => {
+  getCapabilities.mockResolvedValue({ assistantReplies: true, messageMaxChars: 4000 })
   listConversations.mockResolvedValue(page([conversation()], 1, 1, 20))
   getLatestTurn.mockResolvedValue(null) // no turn to restore (Step 5.3 has its own tests)
 })
@@ -219,7 +222,7 @@ describe('composer validation', () => {
     await userEvent.keyboard('{Enter}')
     expect(sendMessage).not.toHaveBeenCalled()
 
-    fireEvent.change(input(), { target: { value: 'x'.repeat(api.MESSAGE_MAX_CHARS + 1) } })
+    fireEvent.change(input(), { target: { value: 'x'.repeat(4000 + 1) } })
     expect(screen.getByRole('alert')).toHaveTextContent('This message is 1 character too long. The limit is 4,000.')
     expect(input()).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByText('4,001 / 4,000')).toBeInTheDocument()
@@ -230,7 +233,7 @@ describe('composer validation', () => {
     expect(sendButton()).toBeDisabled()
 
     // Exactly at the limit (after trimming) is allowed.
-    fireEvent.change(input(), { target: { value: `  ${'x'.repeat(api.MESSAGE_MAX_CHARS)}  ` } })
+    fireEvent.change(input(), { target: { value: `  ${'x'.repeat(4000)}  ` } })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(sendButton()).toBeEnabled()
     expect(sendMessage).not.toHaveBeenCalled()

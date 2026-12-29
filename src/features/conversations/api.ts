@@ -8,17 +8,28 @@
  */
 import { apiClient } from '@/services/api-client'
 import { ApiError } from '@/services/api-error'
-import type { Conversation, Message, Page, SendMessageResult, Turn, TurnState, TurnStatus } from './types'
+import type {
+  Conversation,
+  ConversationCapabilities,
+  Message,
+  Page,
+  SendMessageResult,
+  Turn,
+  TurnState,
+  TurnStatus,
+} from './types'
 
 /** Backend page-size limit for both lists. */
 export const MAX_PAGE_SIZE = 100
 export const DEFAULT_CONVERSATION_PAGE_SIZE = 20
 export const DEFAULT_MESSAGE_PAGE_SIZE = 50
 /**
- * The backend's default `CONVERSATION_MESSAGE_MAX_CHARS`, for the composer's counter. The backend
- * setting is the authority: a longer message is refused with 422 `validation_error`.
+ * The message limit used only while the backend's own (`getCapabilities().messageMaxChars`) is not
+ * known: before capabilities answer, or if they could not be loaded. It is the backend's default.
+ * Once capabilities are known their limit is used instead, whatever it is. Either way the backend
+ * enforces its setting: a longer message is refused with 422 `validation_error`.
  */
-export const MESSAGE_MAX_CHARS = 4000
+export const FALLBACK_MESSAGE_MAX_CHARS = 4000
 export const TITLE_MAX_CHARS = 200
 /**
  * Sending a message and retrying a turn wait for the reply while the assistant is enabled: up to
@@ -177,6 +188,23 @@ interface PageOptions {
   page?: number
   pageSize?: number
   signal?: AbortSignal
+}
+
+// --- Capabilities ------------------------------------------------------------------------------
+
+/**
+ * Whether replies are on and the message length limit, from the backend's configuration. Not tied
+ * to a conversation. The answer is checked before use: anything but a boolean and a positive whole
+ * number is refused with `invalid_response`, so a malformed answer can never widen the limit or
+ * claim replies are on.
+ */
+export async function getCapabilities(signal?: AbortSignal): Promise<ConversationCapabilities> {
+  const { data } = await apiClient.get<unknown>('/conversations/capabilities', { signal })
+  if (!isRecord(data)) throw invalidResponse()
+  const { assistant_replies: replies, message_max_chars: maxChars } = data
+  if (typeof replies !== 'boolean') throw invalidResponse()
+  if (typeof maxChars !== 'number' || !Number.isSafeInteger(maxChars) || maxChars < 1) throw invalidResponse()
+  return { assistantReplies: replies, messageMaxChars: maxChars }
 }
 
 // --- Conversations -----------------------------------------------------------------------------

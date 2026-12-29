@@ -18,6 +18,8 @@ interface MessageListProps {
   onRefreshTurn?: (turnId: string) => void
   /** Shown after the messages when sends come back with no reply (assistant disabled). */
   repliesUnavailable: boolean
+  /** The capabilities notice already says replies are off, so the note at the end is not repeated. */
+  repliesNoticeShown?: boolean
   hasEarlier: boolean
   loadingEarlier: boolean
   loadEarlierError: unknown
@@ -47,6 +49,7 @@ export function MessageList({
   onCancelTurn = () => {},
   onRefreshTurn = () => {},
   repliesUnavailable,
+  repliesNoticeShown = false,
   hasEarlier,
   loadingEarlier,
   loadEarlierError,
@@ -132,7 +135,7 @@ export function MessageList({
           </div>
         )}
 
-        {repliesUnavailable && (
+        {repliesUnavailable && !repliesNoticeShown && (
           <p className="mt-6 text-center text-xs text-slate-500">
             Your messages are saved. Replies are not available at the moment.
           </p>

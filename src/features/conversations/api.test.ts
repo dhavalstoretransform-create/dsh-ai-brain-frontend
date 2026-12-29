@@ -9,6 +9,7 @@ import {
   cancelTurn,
   createConversation,
   deleteConversation,
+  getCapabilities,
   getConversation,
   getLatestTurn,
   getTurn,
@@ -417,5 +418,47 @@ describe('latest turn', () => {
     await expect(getLatestTurn(CONVERSATION_ID)).rejects.toMatchObject({ status: 404 })
     await expect(getLatestTurn('../users')).rejects.toMatchObject({ code: 'invalid_id' })
     expect(api).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('capabilities', () => {
+  it('reads and maps the capabilities', async () => {
+    const api = mockApi((config) => respond(config, 200, { assistant_replies: false, message_max_chars: 2500 }))
+
+    const capabilities = await getCapabilities()
+
+    expect(sent(api).method).toBe('get')
+    expect(sent(api).url).toBe('/conversations/capabilities')
+    expect(capabilities).toEqual({ assistantReplies: false, messageMaxChars: 2500 })
+  })
+
+  it('maps replies being on', async () => {
+    mockApi((config) => respond(config, 200, { assistant_replies: true, message_max_chars: 4000 }))
+
+    await expect(getCapabilities()).resolves.toEqual({ assistantReplies: true, messageMaxChars: 4000 })
+  })
+
+  it.each([
+    ['not an object', 'yes'],
+    ['null', null],
+    ['an array', [true, 4000]],
+    ['replies missing', { message_max_chars: 4000 }],
+    ['replies as a string', { assistant_replies: 'true', message_max_chars: 4000 }],
+    ['replies as a number', { assistant_replies: 1, message_max_chars: 4000 }],
+    ['limit missing', { assistant_replies: false }],
+    ['limit as a string', { assistant_replies: false, message_max_chars: '4000' }],
+    ['limit zero', { assistant_replies: false, message_max_chars: 0 }],
+    ['limit negative', { assistant_replies: false, message_max_chars: -1 }],
+    ['limit fractional', { assistant_replies: false, message_max_chars: 4000.5 }],
+    ['limit beyond safe integers', { assistant_replies: false, message_max_chars: 2 ** 60 }],
+  ])('refuses an unexpected answer: %s', async (_label, payload) => {
+    mockApi((config) => respond(config, 200, payload))
+
+    await expect(getCapabilities()).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
+  it('surfaces 401 and 403 as ApiErrors', async () => {
+    mockApi((config) => respond(config, 403, { error: { code: 'permission_denied', message: 'x' } }))
+    await expect(getCapabilities()).rejects.toMatchObject({ status: 403 })
   })
 })
