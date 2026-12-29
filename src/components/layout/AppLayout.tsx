@@ -34,10 +34,18 @@ export function AppLayout() {
             DSH AI Brain
           </Link>
           {state.status === 'authenticated' && (
-            <nav aria-label="Account" className="flex items-center gap-4 text-sm">
+            <nav aria-label="Account" className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-sm">
               {hasPermission('conversations.use') && (
                 <NavLink to="/conversations" className={navLinkClass}>
                   Conversations
+                </NavLink>
+              )}
+              <NavLink to="/usage" className={navLinkClass}>
+                My usage
+              </NavLink>
+              {hasPermission('usage.read') && (
+                <NavLink to="/admin/usage" className={navLinkClass}>
+                  Usage
                 </NavLink>
               )}
               <NavLink to="/profile" className={navLinkClass}>

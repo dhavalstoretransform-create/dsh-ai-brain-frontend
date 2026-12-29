@@ -8,6 +8,9 @@ import { ProfilePage } from '@/features/authentication/pages/ProfilePage'
 import { ConversationIndexPage } from '@/features/conversations/pages/ConversationIndexPage'
 import { ConversationsPage } from '@/features/conversations/pages/ConversationsPage'
 import { DashboardPage } from '@/features/dashboard/pages/DashboardPage'
+import { AdminUsagePage } from '@/features/usage/pages/AdminUsagePage'
+import { AdminUserUsagePage } from '@/features/usage/pages/AdminUserUsagePage'
+import { MyUsagePage } from '@/features/usage/pages/MyUsagePage'
 import type { RouteHandle } from '@/components/layout/AppLayout'
 
 /**
@@ -31,6 +34,20 @@ export const router = createBrowserRouter([
             children: [
               { index: true, element: <DashboardPage /> },
               { path: 'profile', element: <ProfilePage /> },
+              // Every signed-in user's own usage: the backend scopes it to the caller.
+              { path: 'usage', element: <MyUsagePage /> },
+              {
+                path: 'admin/usage',
+                element: <ProtectedRoute permissions={['usage.read']} />,
+                children: [
+                  { index: true, element: <AdminUsagePage /> },
+                  {
+                    path: 'users/:userId',
+                    element: <ProtectedRoute permissions={['usage.read', 'users.read']} />,
+                    children: [{ index: true, element: <AdminUserUsagePage /> }],
+                  },
+                ],
+              },
               {
                 path: 'conversations',
                 // Full height under the header, no page padding: the screen manages its own scrolling.
