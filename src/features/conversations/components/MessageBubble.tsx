@@ -39,23 +39,21 @@ export function BubbleFrame({
 
 /**
  * A message the backend stored. User text is plain text (never parsed); assistant text goes through
- * SafeMarkdown. Only content, sender and time are shown: no ids or other metadata.
+ * SafeMarkdown. Only content, sender and time are shown: no ids or other metadata. `detail` (a user
+ * message's turn state) goes below the time.
  */
-export function MessageBubble({ message, note }: { message: Message; note?: string | null }) {
+export function MessageBubble({ message, detail }: { message: Message; detail?: ReactNode }) {
   const isUser = message.role === 'user'
   return (
     <BubbleFrame
       role={message.role}
       footer={
+        <>
         <p className={`mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] ${isUser ? 'text-indigo-100' : 'text-slate-500'}`}>
           <time dateTime={message.createdAt}>{formatDateTime(message.createdAt)}</time>
-          {note && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{note}</span>
-            </>
-          )}
         </p>
+        {detail}
+        </>
       }
     >
       {isUser ? (

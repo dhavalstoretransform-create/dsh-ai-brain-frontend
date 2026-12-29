@@ -8,10 +8,11 @@ import { MessageComposer } from '../components/MessageComposer'
 import { MessageList } from '../components/MessageList'
 import { type ConversationsNotice, useConversationsContext } from '../context'
 import { conversationTitle } from '../display'
-import { classifyError, describeTurnOutcome } from '../errors'
+import { type DuplicateRef, type TurnRef, classifyError } from '../errors'
 import { useConversation } from '../hooks/useConversation'
 import { storedMessages, useMessageSender } from '../hooks/useMessageSender'
-import type { Conversation, SendMessageResult } from '../types'
+import { useTurns } from '../hooks/useTurns'
+import type { Conversation, Message, SendMessageResult } from '../types'
 
 function ConversationHeader({ conversation, onDelete }: { conversation: Conversation; onDelete: () => void }) {
   const activity = conversation.lastMessageAt ?? conversation.createdAt
@@ -65,7 +66,6 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
   const view = useConversation(conversationId)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [draft, setDraft] = useState('')
-  const [notes, setNotes] = useState<Record<string, string>>({})
   const [repliesUnavailable, setRepliesUnavailable] = useState(false)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const { remove } = list
@@ -75,18 +75,47 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
     if (view.status === 'error' && classifyError(view.error) === 'not_found') remove(conversationId)
   }, [view.status, view.error, conversationId, remove])
 
+  const addReply = useCallback((message: Message) => addMessages([message]), [addMessages])
+  const markRepliesUnavailable = useCallback(() => setRepliesUnavailable(true), [])
+  const turns = useTurns({ conversationId, onReply: addReply, onRepliesUnavailable: markRepliesUnavailable, onGone: reload })
+  const { track: trackTurn, load: loadTurn } = turns
+
   const handleStored = useCallback(
     (result: SendMessageResult) => {
       addMessages(storedMessages(result))
       // No turn and no reply: the assistant is switched off. Say so once; never fake a reply.
       if (result.turn === null && result.assistantMessage === null) setRepliesUnavailable(true)
-      const note = result.turn && !result.assistantMessage ? describeTurnOutcome(result.turn) : null
-      if (note) setNotes((current) => ({ ...current, [result.userMessage.id]: note }))
+      if (result.turn) trackTurn(result.turn)
     },
-    [addMessages],
+    [addMessages, trackTurn],
   )
 
-  const sender = useMessageSender({ conversationId, onStored: handleStored, onAlreadyStored: refreshLatest, onGone: reload })
+  // A resend that was already stored: show the stored copy, and its turn when it has one.
+  const handleAlreadyStored = useCallback(
+    async (duplicate: DuplicateRef | null) => {
+      await refreshLatest()
+      if (duplicate?.turnId) loadTurn(duplicate.turnId)
+    },
+    [loadTurn, refreshLatest],
+  )
+
+  // Refused because a reply is still being prepared: bring in the newest messages (the blocking
+  // turn may answer one sent from another tab) and show that turn with its Cancel action.
+  const handleTurnInProgress = useCallback(
+    (turn: TurnRef | null) => {
+      refreshLatest().catch(() => {})
+      if (turn) loadTurn(turn.turnId)
+    },
+    [loadTurn, refreshLatest],
+  )
+
+  const sender = useMessageSender({
+    conversationId,
+    onStored: handleStored,
+    onAlreadyStored: handleAlreadyStored,
+    onTurnInProgress: handleTurnInProgress,
+    onGone: reload,
+  })
 
   function handleSend(content: string) {
     if (sender.sending) return
@@ -121,7 +150,10 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
       <MessageList
         messages={view.messages}
         pending={sender.pending}
-        notes={notes}
+        turns={turns.byMessage}
+        onRetryTurn={turns.retry}
+        onCancelTurn={turns.cancel}
+        onRefreshTurn={turns.refresh}
         repliesUnavailable={repliesUnavailable}
         hasEarlier={view.hasEarlier}
         loadingEarlier={view.loadingEarlier}

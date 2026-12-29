@@ -1,6 +1,10 @@
-import { describeConversationError } from '../errors'
+import { describeConversationError, describeTurnActionError, describeTurnStatus } from '../errors'
 import type { PendingMessage } from '../hooks/useMessageSender'
+import type { TrackedTurn } from '../hooks/useTurns'
 import { BubbleFrame } from './MessageBubble'
+
+const action =
+  'rounded px-2 py-1 font-semibold text-white underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60'
 
 function Flag() {
   return (
@@ -48,8 +52,6 @@ interface PendingMessageBubbleProps {
  */
 export function PendingMessageBubble({ message, busy, onResend, onEdit }: PendingMessageBubbleProps) {
   const settled = message.status !== 'sending'
-  const action =
-    'rounded px-2 py-1 font-semibold text-white underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60'
   return (
     <BubbleFrame
       role="user"
@@ -79,5 +81,65 @@ export function PendingMessageBubble({ message, busy, onResend, onEdit }: Pendin
         {message.content}
       </p>
     </BubbleFrame>
+  )
+}
+
+interface TurnStatusLineProps {
+  tracked: TrackedTurn
+  /** False when the backend has said replies are off: a retry would be refused. */
+  canRetry: boolean
+  /** A message is being sent: retrying now would only meet a conflict. */
+  sendInFlight: boolean
+  onRetry: () => void
+  onCancel: () => void
+  onRefresh: () => void
+}
+
+/**
+ * The state of the turn answering a stored user message, shown under that message. Only what the
+ * backend reported: no progress is simulated, and nothing is refreshed on a timer. Retry appears
+ * only when the backend marks the turn `retryable`; Cancel and "Check again" only while it is in
+ * flight. Attempt counts and turn ids are never shown.
+ */
+export function TurnStatusLine({ tracked, canRetry, sendInFlight, onRetry, onCancel, onRefresh }: TurnStatusLineProps) {
+  const { turn, busy, error } = tracked
+  const text = describeTurnStatus(turn)
+  const inFlight = turn.status === 'pending' || turn.status === 'processing'
+  const showRetry = turn.status === 'failed' && turn.retryable && canRetry
+  if (!text && !error) return null
+  return (
+    <div className="mt-1.5 text-[12px] leading-snug">
+      {text && (
+        <p aria-live="polite" className="text-indigo-50">
+          {turn.status === 'failed' && <Flag />}
+          {text}
+        </p>
+      )}
+      {error && error.cause != null && (
+        <p role="alert" className="mt-0.5 text-white">
+          <Flag />
+          {describeTurnActionError(error.action, error.cause)}
+        </p>
+      )}
+      {(showRetry || inFlight) && (
+        <div className="-ml-2 mt-1 flex flex-wrap gap-1">
+          {showRetry && (
+            <button type="button" className={action} onClick={onRetry} disabled={busy !== null || sendInFlight}>
+              {busy === 'retry' ? 'Retrying…' : 'Retry reply'}
+            </button>
+          )}
+          {inFlight && (
+            <>
+              <button type="button" className={action} onClick={onRefresh} disabled={busy !== null}>
+                {busy === 'refresh' ? 'Checking…' : 'Check again'}
+              </button>
+              <button type="button" className={action} onClick={onCancel} disabled={busy !== null}>
+                {busy === 'cancel' ? 'Cancelling…' : 'Cancel reply'}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   )
 }

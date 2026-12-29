@@ -2,16 +2,20 @@ import { useLayoutEffect, useRef } from 'react'
 import { Button } from '@/components/ui/Button'
 import { describeConversationError } from '../errors'
 import type { PendingMessage } from '../hooks/useMessageSender'
+import type { TrackedTurn } from '../hooks/useTurns'
 import type { Message } from '../types'
 import { InlineError } from './ConversationStates'
 import { MessageBubble } from './MessageBubble'
-import { PendingMessageBubble } from './MessageStatus'
+import { PendingMessageBubble, TurnStatusLine } from './MessageStatus'
 
 interface MessageListProps {
   messages: Message[]
   pending: PendingMessage[]
-  /** Frontend text to show under a stored user message, keyed by message id (e.g. a failed reply). */
-  notes?: Readonly<Record<string, string>>
+  /** Known turns by the id of the user message each answers (see `useTurns`). */
+  turns?: Readonly<Record<string, TrackedTurn>>
+  onRetryTurn?: (turnId: string) => void
+  onCancelTurn?: (turnId: string) => void
+  onRefreshTurn?: (turnId: string) => void
   /** Shown after the messages when sends come back with no reply (assistant disabled). */
   repliesUnavailable: boolean
   hasEarlier: boolean
@@ -38,7 +42,10 @@ interface Snapshot {
 export function MessageList({
   messages,
   pending,
-  notes = {},
+  turns = {},
+  onRetryTurn = () => {},
+  onCancelTurn = () => {},
+  onRefreshTurn = () => {},
   repliesUnavailable,
   hasEarlier,
   loadingEarlier,
@@ -93,9 +100,22 @@ export function MessageList({
         ) : (
           <div role="log" aria-label="Messages" aria-relevant="additions">
             <ol className="space-y-4">
-              {messages.map((message) => (
-                <MessageBubble key={message.id} message={message} note={notes[message.id]} />
-              ))}
+              {messages.map((message) => {
+                // Only the turn that answers this very message, and only under a user message.
+                const tracked = message.role === 'user' ? turns[message.id] : undefined
+                const detail =
+                  tracked && tracked.turn.userMessageId === message.id ? (
+                    <TurnStatusLine
+                      tracked={tracked}
+                      canRetry={!repliesUnavailable}
+                      sendInFlight={sending}
+                      onRetry={() => onRetryTurn(tracked.turn.id)}
+                      onCancel={() => onCancelTurn(tracked.turn.id)}
+                      onRefresh={() => onRefreshTurn(tracked.turn.id)}
+                    />
+                  ) : undefined
+                return <MessageBubble key={message.id} message={message} detail={detail} />
+              })}
               {pending.map((message) => (
                 <PendingMessageBubble
                   key={message.clientMessageId}

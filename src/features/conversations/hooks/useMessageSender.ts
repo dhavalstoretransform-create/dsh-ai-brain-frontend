@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '@/services/api-error'
 import { newClientMessageId, sendMessage } from '../api'
-import { classifyError, isOutcomeUnknown, readDuplicate } from '../errors'
+import { type DuplicateRef, type TurnRef, classifyError, isOutcomeUnknown, readDuplicate, readTurnRef } from '../errors'
 import type { Message, SendMessageResult } from '../types'
 
 /**
@@ -26,8 +26,16 @@ interface UseMessageSenderOptions {
   conversationId: string
   /** The backend stored the message (and maybe a reply): add them to the history. */
   onStored: (result: SendMessageResult) => void
-  /** A resend was already stored (409 `duplicate_message`): reload the newest messages. */
-  onAlreadyStored: () => Promise<void>
+  /**
+   * A resend was already stored (409 `duplicate_message`): reload the newest messages. `duplicate`
+   * names what is stored (message, reply, turn) when the backend said so.
+   */
+  onAlreadyStored: (duplicate: DuplicateRef | null) => Promise<void>
+  /**
+   * The message was refused because a turn is in flight (409 `turn_in_progress`, nothing stored).
+   * `turn` names it when the backend said which; it may answer a message sent from another tab.
+   */
+  onTurnInProgress?: (turn: TurnRef | null) => void
   /** The conversation is gone or not visible (404). */
   onGone: () => void
 }
@@ -50,7 +58,13 @@ export interface MessageSender {
  * user submits and reused for every resend of it, so a resend after an unknown outcome can never
  * store a second copy. Nothing is retried automatically.
  */
-export function useMessageSender({ conversationId, onStored, onAlreadyStored, onGone }: UseMessageSenderOptions): MessageSender {
+export function useMessageSender({
+  conversationId,
+  onStored,
+  onAlreadyStored,
+  onTurnInProgress,
+  onGone,
+}: UseMessageSenderOptions): MessageSender {
   const [pending, setPending] = useState<PendingMessage[]>([])
   const inFlight = useRef(false)
   const mounted = useRef(true)
@@ -87,7 +101,7 @@ export function useMessageSender({ conversationId, onStored, onAlreadyStored, on
         } else if (readDuplicate(error) || (error instanceof ApiError && error.code === 'duplicate_message')) {
           // Stored by an earlier attempt whose answer was lost: show the stored copy instead.
           try {
-            await onAlreadyStored()
+            await onAlreadyStored(readDuplicate(error))
             if (mounted.current) update(message.clientMessageId, null)
           } catch (refreshError) {
             if (mounted.current) update(message.clientMessageId, { status: 'unknown', error: refreshError })
@@ -96,12 +110,14 @@ export function useMessageSender({ conversationId, onStored, onAlreadyStored, on
           onGone()
         } else {
           update(message.clientMessageId, { status: 'failed', error })
+          // Not stored: the message stays here to send again or edit; the blocking turn is shown.
+          if (error instanceof ApiError && error.code === 'turn_in_progress') onTurnInProgress?.(readTurnRef(error))
         }
       } finally {
         inFlight.current = false
       }
     },
-    [conversationId, onAlreadyStored, onGone, onStored, update],
+    [conversationId, onAlreadyStored, onGone, onStored, onTurnInProgress, update],
   )
 
   const send = useCallback(

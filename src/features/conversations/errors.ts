@@ -155,3 +155,46 @@ export function classifyError(error: unknown): ErrorKind {
   if (error.kind === 'network' || error.kind === 'timeout') return 'connection'
   return 'other'
 }
+
+/**
+ * A frontend-written sentence for a failed turn action (read, retry or cancel). After a 409 or an
+ * unknown outcome the turn is read again and its current state shown, so the text says so instead
+ * of asking the user to refresh.
+ */
+export function describeTurnActionError(action: 'refresh' | 'retry' | 'cancel', error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.kind === 'network' || error.kind === 'timeout') {
+      if (action === 'retry') return 'We could not confirm the retry. The reply’s current state is shown.'
+      if (action === 'cancel') return 'We could not confirm the cancellation. The reply’s current state is shown.'
+      return 'The reply’s state could not be loaded. Check your connection and try again.'
+    }
+    if (error.code === 'turn_state_changed') {
+      return action === 'cancel'
+        ? 'The reply finished before it could be cancelled.'
+        : 'This reply changed in the meantime. Its current state is shown.'
+    }
+    if (error.code === 'turn_in_progress') {
+      return 'Another reply is still being prepared. Wait for it to finish, or cancel it first.'
+    }
+  }
+  return describeConversationError(error)
+}
+
+/**
+ * The user-facing state of a turn under its message, or null when there is nothing to say
+ * (completed: the reply itself is shown).
+ */
+export function describeTurnStatus(turn: Pick<Turn, 'status' | 'errorCode'>): string | null {
+  switch (turn.status) {
+    case 'pending':
+      return 'Waiting for the reply to start.'
+    case 'processing':
+      return 'Preparing a reply…'
+    case 'completed':
+      return null
+    case 'cancelled':
+      return 'The reply was cancelled. Nothing will be added for this message.'
+    case 'failed':
+      return describeTurnOutcome(turn)
+  }
+}
