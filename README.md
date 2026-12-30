@@ -44,7 +44,7 @@ The dev server always uses port 5173, because that origin is allow-listed in the
 
 | Variable | Example | Notes |
 |---|---|---|
-| `VITE_API_BASE_URL` | `http://localhost:8000` | Backend origin without `/api/v1`. Public value: never put secrets in `VITE_*` variables. |
+| `VITE_API_BASE_URL` | `http://localhost:8000` | Backend origin without `/api/v1`, or `/api` in production (same-origin; `vercel.json` proxies `/api/*` to the backend). Public value: never put secrets in `VITE_*` variables. |
 
 ## Documentation
 
