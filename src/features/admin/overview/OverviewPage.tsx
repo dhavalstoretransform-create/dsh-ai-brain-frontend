@@ -22,7 +22,7 @@ const count = (value: number) => new Intl.NumberFormat().format(value)
 
 /**
  * Administration overview (users.read). Every figure comes from a backend endpoint; sections the
- * backend cannot supply yet (MFA, activity history) say so instead of showing made-up numbers.
+ * backend cannot supply yet (MFA adoption, activity history) say so instead of showing made-up numbers.
  */
 export function OverviewPage() {
   const { state: auth, hasPermission } = useAuth()
@@ -115,7 +115,7 @@ export function OverviewPage() {
             <Fact label="Your last sign-in">{me.lastLoginAt ? formatDateTime(me.lastLoginAt) : 'Not recorded'}</Fact>
             <Fact label="Your email verified">{me.isVerified ? 'Yes' : 'No'}</Fact>
             <Fact label="Inactive accounts">{u ? count(u.inactive) : '…'}</Fact>
-            <Fact label="Multi-factor authentication">
+            <Fact label="Accounts using multi-factor authentication">
               <Badge tone="amber">Not available yet</Badge>
             </Fact>
           </dl>

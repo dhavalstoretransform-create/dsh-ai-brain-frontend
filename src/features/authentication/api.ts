@@ -1,6 +1,6 @@
 import { apiClient } from '@/services/api-client'
 import { loginRequest, logoutRequest, refreshSession, type SessionUser } from '@/services/auth-session'
-import type { AuthUser } from './types'
+import type { AuthUser, MfaChallenge } from './types'
 
 export function toAuthUser(user: SessionUser): AuthUser {
   return {
@@ -15,9 +15,13 @@ export function toAuthUser(user: SessionUser): AuthUser {
   }
 }
 
-export async function login(email: string, password: string): Promise<AuthUser> {
-  const session = await loginRequest(email, password)
-  return toAuthUser(session.user)
+/** Check the password: the signed-in user, or the multi-factor step that must come first. */
+export async function login(email: string, password: string): Promise<AuthUser | MfaChallenge> {
+  const result = await loginRequest(email, password)
+  if ('challenge_token' in result) {
+    return { kind: result.status === 'mfa_required' ? 'verify' : 'enroll', challengeToken: result.challenge_token }
+  }
+  return toAuthUser(result.user)
 }
 
 /** Restore the session from the HttpOnly refresh cookie (e.g. after a page reload). */

@@ -7,6 +7,7 @@ None of these gaps was worked around in the frontend. Where a screen needed a mi
 - Frontend: `dsh-ai-brain-frontend`, based on `720b369`
 - Backend checked: `dsh-ai-brain-backend` `main`, migrations `0001`–`0014`
 - Date: 2026-12-30
+- G1 updated 2027-01-01 for multi-factor authentication: backend branch `feature/admin-mfa` (`86e847a`, migration `0016`) and frontend branch `feature/mfa-sign-in`. Neither is merged or deployed yet. The other gaps were not checked again.
 
 ## What the frontend now uses
 
@@ -16,6 +17,7 @@ None of these gaps was worked around in the frontend. Where a screen needed a mi
 | Users (`/admin/users`) | `GET /users?page&page_size&search&is_active` | `users.read` |
 | New user (`/admin/users/new`) | `POST /users`, `GET /roles` | `users.create` (+ `roles.read` to choose roles) |
 | User details (`/admin/users/:id`) | `GET /users/{id}`, `PATCH /users/{id}` (profile fields and roles in **separate** requests), `PATCH /users/{id}/status` | `users.read`, `users.update`, `users.deactivate` |
+| Reset a user's MFA (on the user details page) | `POST /users/{id}/mfa/reset` | `users.mfa_reset`, and an MFA-verified session of your own |
 | Roles (`/admin/roles`, `/admin/roles/:name`) | `GET /roles`, `PUT /roles/{name}/permissions` | `roles.read`, `roles.manage` |
 
 The UI hides and disables controls according to the backend's rules. This is only a convenience; the backend still enforces every rule on each request:
@@ -30,27 +32,22 @@ The UI hides and disables controls according to the backend's rules. This is onl
 
 ## Gaps
 
-### G1. Multi-factor authentication: not implemented
+### G1. Multi-factor authentication: implemented, except adoption figures
 
-There are no MFA tables, endpoints, settings or login steps. `POST /auth/login` returns tokens after the password check alone.
+The backend now supports authenticator-app codes (TOTP) with one-time recovery codes. It is mandatory for `super_admin`, `owner` and `admin`, and optional for everyone else.
 
-**Blocked in the frontend:**
-- MFA settings and enforcement status;
-- enrollment (QR code, manual key, OTP confirmation);
-- MFA status per user;
-- the OTP and recovery-code step at login;
-- MFA adoption figures.
+**Supported by the frontend:**
+- the code, recovery-code and first set-up steps at sign-in (QR code drawn in the browser, manual key, first code, recovery codes shown once);
+- your own settings on the profile page: set up, change the authenticator app, new recovery codes, turn off when no role requires it;
+- MFA status per user, and the administrative reset, on the user details page.
 
-The user details page and the overview show "Not available".
+Against a backend without MFA, sign-in works as before, the profile card is hidden, and the user details page says "Not available on this platform yet".
 
-**Needed:** this is a backend design decision first: TOTP versus WebAuthn, recovery codes, who is required to use MFA, and how existing sessions are handled. Minimum API:
-- `POST /auth/mfa/enroll`, returning an otpauth URI shown once, never logged;
-- `POST /auth/mfa/verify`;
-- `DELETE /auth/mfa`;
-- a login response that says "MFA required", with a short-lived challenge token, instead of issuing session tokens;
-- `POST /auth/mfa/challenge`;
-- `mfa_enabled` on `UserResponse`;
-- a filter or count of users with MFA enabled, for the adoption figure.
+**Still missing:** MFA adoption figures. The overview shows "Not available yet" for "Accounts using multi-factor authentication".
+
+**Needed:** a filter or count of users with MFA enabled (`mfa_enabled` is already on `UserResponse`, but only for the users on the loaded page).
+
+Details: [Phase 7 completion report](../architecture/PHASE_7_FRONTEND_MFA_COMPLETION_REPORT.md).
 
 ### G2. Websites: not a concept in this backend
 

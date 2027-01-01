@@ -5,6 +5,9 @@ import { Input } from '@/components/ui/Input'
 import { ApiError } from '@/services/api-error'
 import { useAuth } from '../auth-context'
 import type { LoginRedirectState } from '../components/ProtectedRoute'
+import { EnrollStep } from '../mfa/components/EnrollStep'
+import { VerifyStep } from '../mfa/components/VerifyStep'
+import type { MfaChallenge } from '../types'
 
 interface FieldErrors {
   email?: string
@@ -33,6 +36,9 @@ function describeError(error: unknown): string {
   if (error.status === 401) return 'Invalid email or password.'
   if (error.status === 429) return 'Too many sign-in attempts. Please wait a few minutes and try again.'
   if (error.status === 422) return 'Check your email address and password.'
+  if (error.code === 'mfa_unavailable') {
+    return 'Multi-factor authentication is not available right now, so you cannot sign in. Please try again later.'
+  }
   if (error.code === 'csrf_rejected') return 'Sign-in was blocked by a security check. Reload the page and try again.'
   if (error.status !== undefined && error.status >= 500) {
     return 'The service is temporarily unavailable. Please try again shortly.'
@@ -40,6 +46,13 @@ function describeError(error: unknown): string {
   return 'Sign-in failed. Please try again.'
 }
 
+const CARD = 'mx-auto max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-sm'
+
+/**
+ * Sign-in: the password, then the multi-factor step if the backend asks for one. The challenge is kept
+ * only in this component's memory (never in the URL, history or storage): leaving or reloading the page
+ * drops it, and the user stays signed out until the backend has returned a session.
+ */
 export function LoginPage() {
   const { state, signIn } = useAuth()
   const navigate = useNavigate()
@@ -52,6 +65,7 @@ export function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [challenge, setChallenge] = useState<MfaChallenge | null>(null)
   const ids = { email: useId(), password: useId(), emailError: useId(), passwordError: useId() }
 
   if (state.status === 'authenticated') {
@@ -67,8 +81,13 @@ export function LoginPage() {
 
     setSubmitting(true)
     try {
-      await signIn(email.trim(), password)
-      navigate(destination, { replace: true })
+      const next = await signIn(email.trim(), password)
+      if (next) {
+        setPassword('')
+        setChallenge(next)
+      } else {
+        navigate(destination, { replace: true })
+      }
     } catch (error) {
       setFormError(describeError(error))
       setPassword('')
@@ -77,13 +96,33 @@ export function LoginPage() {
     }
   }
 
+  if (challenge) {
+    const Step = challenge.kind === 'verify' ? VerifyStep : EnrollStep
+    return (
+      <section className={CARD}>
+        <Step
+          challengeToken={challenge.challengeToken}
+          onRestart={(message) => {
+            setChallenge(null)
+            setFormError(message ?? null)
+          }}
+        />
+      </section>
+    )
+  }
+
   return (
-    <section className="mx-auto max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+    <section className={CARD}>
       <h1 className="text-xl font-semibold text-slate-900">Sign in</h1>
 
       {redirect.reason === 'expired' && !formError && (
         <p role="status" className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
           Your session has expired. Please sign in again.
+        </p>
+      )}
+      {redirect.reason === 'mfa_required' && !formError && (
+        <p role="status" className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Your account needs multi-factor authentication. Please sign in again to continue.
         </p>
       )}
       {formError && (

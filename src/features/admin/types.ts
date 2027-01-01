@@ -10,6 +10,8 @@ export interface AdminUser {
   lastLoginAt: string | null
   createdAt: string
   updatedAt: string
+  /** Undefined when the backend has no multi-factor authentication. */
+  mfaEnabled?: boolean
 }
 
 export interface UserPage {

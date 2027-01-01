@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth-context'
+import type { SignedOutReason } from '../types'
 
 interface ProtectedRouteProps {
   /** If given, the user needs every one of these permissions (e.g. "users.read"). */
@@ -8,7 +9,7 @@ interface ProtectedRouteProps {
 
 export interface LoginRedirectState {
   from?: string
-  reason?: 'expired' | 'signed_out'
+  reason?: SignedOutReason
 }
 
 /**

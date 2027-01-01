@@ -9,7 +9,9 @@ import type { AuthState } from './types'
  *
  * - On mount it tries to restore the session from the HttpOnly refresh cookie.
  * - It follows session events from the API client: a background refresh updates the user,
- *   and an expired session signs the user out with reason "expired".
+ *   and an expired session signs the user out with reason "expired". A multi-factor sign-in also
+ *   arrives as an event, only after the backend has created the session: a challenge never changes
+ *   the state from anonymous.
  *
  * `initialState` exists for tests; when given, no session restore is attempted.
  */
@@ -19,8 +21,10 @@ export function AuthProvider({ children, initialState }: { children: ReactNode; 
 
   useEffect(() => {
     const unsubscribe = onSessionEvent((event) => {
-      if (event.type === 'refreshed') {
+      if (event.type === 'refreshed' || event.type === 'signed_in') {
         setState({ status: 'authenticated', user: toAuthUser(event.session.user) })
+      } else if (event.type === 'mfa_required') {
+        setState({ status: 'anonymous', user: null, reason: 'mfa_required' })
       } else {
         setState((previous) =>
           previous.status === 'authenticated'
@@ -39,8 +43,10 @@ export function AuthProvider({ children, initialState }: { children: ReactNode; 
   }, [])
 
   const signIn = useCallback(async (email: string, password: string) => {
-    const user = await login(email, password)
-    setState({ status: 'authenticated', user })
+    const result = await login(email, password)
+    if ('challengeToken' in result) return result
+    setState({ status: 'authenticated', user: result })
+    return null
   }, [])
 
   const signOut = useCallback(async () => {
