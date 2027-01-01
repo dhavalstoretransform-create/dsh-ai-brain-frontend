@@ -13,8 +13,17 @@ export interface AuthUser {
   permissions: string[]
 }
 
+/**
+ * The password was right, but the account needs another step before there is a session. The token
+ * proves only that; it lives in the login page's memory and is useless on any other endpoint.
+ */
+export interface MfaChallenge {
+  kind: 'verify' | 'enroll'
+  challengeToken: string
+}
+
 /** Why the user is signed out, so the login page can say so. */
-export type SignedOutReason = 'expired' | 'signed_out'
+export type SignedOutReason = 'expired' | 'signed_out' | 'mfa_required'
 
 export type AuthState =
   | { status: 'loading'; user: null }

@@ -1,16 +1,19 @@
 import { expect, test } from '@playwright/test'
-import { API_V1, APP_URL, E2E_PASSWORD, USERS, signIn } from './fixtures'
+import { API_V1, APP_URL, E2E_PASSWORD, USERS, createAccount, signIn } from './fixtures'
 
 const isLogin = (url: string) => url === `${API_V1}/auth/login`
 
 test.describe('login', () => {
   test('valid credentials sign in and return to the page the user asked for', async ({ page }) => {
+    const admin = await createAccount('admin')
     await page.goto('/profile')
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
 
-    await page.getByLabel('Email').fill(USERS.admin)
+    await page.getByLabel('Email').fill(admin.email)
     await page.getByLabel('Password').fill(E2E_PASSWORD)
     await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByLabel('Authenticator code').fill(await admin.authenticator!.code())
+    await page.getByRole('button', { name: 'Verify and sign in' }).click()
 
     await expect(page).toHaveURL(/\/profile$/)
     await expect(page.getByRole('heading', { name: 'Admin Tester' })).toBeVisible()

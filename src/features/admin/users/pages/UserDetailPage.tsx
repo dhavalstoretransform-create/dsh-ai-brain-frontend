@@ -10,6 +10,7 @@ import { describeAdminError } from '../../errors'
 import { fullName } from '../../format'
 import { listRoles } from '../../roles/api'
 import { getUser } from '../api'
+import { MfaSection } from '../components/MfaSection'
 import { ProfileSection } from '../components/ProfileSection'
 import { RolesSection } from '../components/RolesSection'
 import { Fact, Section } from '../components/Section'
@@ -110,6 +111,9 @@ export function UserDetailPage() {
             lockedReason={lock}
             onSaved={user.reload}
           />
+          {data.mfaEnabled && hasPermission('users.mfa_reset') && manageable && !isSelf && (
+            <MfaSection user={data} onSaved={user.reload} />
+          )}
           <Section title="Details">
             <dl className="space-y-4">
               <Fact label="Status">
@@ -118,7 +122,9 @@ export function UserDetailPage() {
               <Fact label="Last sign-in">{data.lastLoginAt ? formatDateTime(data.lastLoginAt) : 'Never'}</Fact>
               <Fact label="Created">{formatDateTime(data.createdAt)}</Fact>
               <Fact label="Last updated">{formatDateTime(data.updatedAt)}</Fact>
-              <Fact label="Multi-factor authentication">Not available on this platform yet</Fact>
+              <Fact label="Multi-factor authentication">
+                {data.mfaEnabled === undefined ? 'Not available on this platform yet' : data.mfaEnabled ? 'On' : 'Off'}
+              </Fact>
               <Fact label="User ID">
                 <span className="font-mono text-xs">{data.id}</span>
               </Fact>

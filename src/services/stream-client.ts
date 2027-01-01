@@ -15,7 +15,7 @@
  */
 import { ApiError, httpErrorFromBody } from './api-error'
 import { API_V1_URL } from './api-paths'
-import { refreshSession } from './auth-session'
+import { endSessionNeedingMfa, refreshSession } from './auth-session'
 import { getAccessToken } from './auth-token'
 
 export interface StreamMessage {
@@ -127,7 +127,7 @@ export async function* streamRequest(request: StreamRequest): AsyncGenerator<Str
 async function openWithRefresh(request: StreamRequest, signal: AbortSignal): Promise<Response> {
   const sentWith = getAccessToken()
   const first = await open(request, sentWith, signal)
-  if (first.status !== 401) return ensureOk(first)
+  if (first.status !== 401) return ensureOk(first, sentWith)
 
   const unauthorized = await toHttpError(first)
   // If another request already refreshed while this one was in flight, just retry.
@@ -139,7 +139,8 @@ async function openWithRefresh(request: StreamRequest, signal: AbortSignal): Pro
       throw unauthorized // the session is over: AuthProvider has been told and redirects
     }
   }
-  return ensureOk(await open(request, getAccessToken(), signal))
+  const retryWith = getAccessToken()
+  return ensureOk(await open(request, retryWith, signal), retryWith)
 }
 
 function open(
@@ -160,9 +161,12 @@ function open(
   })
 }
 
-async function ensureOk(response: Response): Promise<Response> {
+async function ensureOk(response: Response, sentWith: string | null): Promise<Response> {
   if (response.ok) return response
-  throw await toHttpError(response)
+  const error = await toHttpError(response)
+  // As in api-client: a session that still needs its multi-factor step is ended, not retried.
+  if (error.status === 403 && error.code === 'mfa_required') endSessionNeedingMfa(sentWith)
+  throw error
 }
 
 async function toHttpError(response: Response): Promise<ApiError> {

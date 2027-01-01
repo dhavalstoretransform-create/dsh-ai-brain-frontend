@@ -1,6 +1,6 @@
 /**
  * User administration (`/api/v1/users`). Every route checks a permission on the server
- * (users.read / users.create / users.update / users.deactivate); the UI only hides what it expects
+ * (users.read / users.create / users.update / users.deactivate / users.mfa_reset); the UI only hides what it expects
  * to be refused. Responses stay in memory and are never logged.
  */
 import { apiClient } from '@/services/api-client'
@@ -19,6 +19,7 @@ interface UserWire {
   last_login_at: string | null
   created_at: string
   updated_at: string
+  mfa_enabled?: boolean
 }
 
 export function toAdminUser(wire: UserWire): AdminUser {
@@ -33,6 +34,7 @@ export function toAdminUser(wire: UserWire): AdminUser {
     lastLoginAt: wire.last_login_at,
     createdAt: wire.created_at,
     updatedAt: wire.updated_at,
+    mfaEnabled: wire.mfa_enabled,
   }
 }
 
@@ -90,4 +92,9 @@ export async function setUserRoles(id: string, roles: string[]): Promise<AdminUs
 export async function setUserStatus(id: string, isActive: boolean): Promise<AdminUser> {
   const { data } = await apiClient.patch<UserWire>(`${userPath(id)}/status`, { is_active: isActive })
   return toAdminUser(data)
+}
+
+/** Remove a user's MFA and sign them out everywhere. Needs an MFA-verified session of your own. */
+export async function resetUserMfa(id: string): Promise<void> {
+  await apiClient.post(`${userPath(id)}/mfa/reset`)
 }

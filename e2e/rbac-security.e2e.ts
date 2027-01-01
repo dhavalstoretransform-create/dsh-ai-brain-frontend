@@ -6,7 +6,9 @@ import {
   ROLE_PERMISSIONS,
   ROLES,
   USERS,
+  accountFor,
   apiLogin,
+  createAccount,
   firstName,
   signInAndCaptureToken,
 } from './fixtures'
@@ -22,7 +24,7 @@ const READ_ENDPOINTS: Record<string, string[]> = {
 test.describe('RBAC with the real backend', () => {
   for (const role of ROLES) {
     test(`${role}: profile shows the backend's roles and permissions`, async ({ page }) => {
-      await signInAndCaptureToken(page, USERS[role])
+      await signInAndCaptureToken(page, await accountFor(role))
       await page.getByRole('navigation', { name: 'Account' }).getByRole('link', { name: firstName(role) }).click()
 
       await expect(page.getByRole('heading', { name: `${firstName(role)} Tester` })).toBeVisible()
@@ -32,7 +34,7 @@ test.describe('RBAC with the real backend', () => {
     })
 
     test(`${role}: the server allows exactly what the role grants`, async ({ request }) => {
-      const { token } = await apiLogin(request, USERS[role])
+      const { token } = await apiLogin(await accountFor(role))
 
       for (const [path, allowed] of Object.entries(READ_ENDPOINTS)) {
         const response = await request.get(`${API_V1}${path}`, { headers: { Authorization: `Bearer ${token}` } })
@@ -56,8 +58,8 @@ test.describe('RBAC with the real backend', () => {
   test('a member cannot escalate: role change, permission change and user edits are refused', async ({
     request,
   }) => {
-    const member = await apiLogin(request, USERS.member)
-    const admin = await apiLogin(request, USERS.admin)
+    const member = await apiLogin(USERS.member)
+    const admin = await apiLogin(await createAccount('admin'))
     const auth = (token: string) => ({ Authorization: `Bearer ${token}` })
     const me = (await (await request.get(`${API_V1}/auth/me`, { headers: auth(member.token) })).json()) as {
       id: string
@@ -93,7 +95,7 @@ test.describe('RBAC with the real backend', () => {
 
 test.describe('security', () => {
   test('tampered and forged access tokens are rejected', async ({ request }) => {
-    const { token } = await apiLogin(request, USERS.member)
+    const { token } = await apiLogin(USERS.member)
     const [header, payload] = token.split('.')
     const claims = JSON.parse(Buffer.from(payload!, 'base64url').toString()) as Record<string, unknown>
     const forgedPayload = Buffer.from(JSON.stringify({ ...claims, sub: '00000000-0000-0000-0000-000000000001' })).toString(
@@ -172,9 +174,7 @@ test.describe('security', () => {
   })
 
   test('concurrent refreshes with one cookie never leave two live sessions', async ({ playwright }) => {
-    const client = await playwright.request.newContext()
-    const { cookie } = await apiLogin(client, USERS.owner)
-    await client.dispose()
+    const { cookie } = await apiLogin(await createAccount('owner'))
 
     const racers = await Promise.all(
       Array.from({ length: 3 }, async () => {

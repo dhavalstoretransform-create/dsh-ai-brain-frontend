@@ -11,6 +11,7 @@ export type AdminAction =
   | 'save-roles'
   | 'set-status'
   | 'save-permissions'
+  | 'reset-mfa'
 
 /** Frontend wording for a failed administration request. Backend text is never shown. */
 export function describeAdminError(error: unknown, action: AdminAction): string {
@@ -78,5 +79,6 @@ export function fieldErrors(error: unknown): Partial<Record<UserField, string>> 
  * navigation and controls stop offering what the backend now refuses. A failed refresh signs out.
  */
 export function resyncAfterForbidden(error: unknown): void {
-  if (error instanceof ApiError && error.status === 403) void refreshSession().catch(() => undefined)
+  // `mfa_required` has already ended the session (see api-client); a refresh could not help.
+  if (error instanceof ApiError && error.status === 403 && error.code !== 'mfa_required') void refreshSession().catch(() => undefined)
 }

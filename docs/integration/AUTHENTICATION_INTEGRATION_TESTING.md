@@ -5,6 +5,7 @@ How the React frontend and the FastAPI backend authenticate together, how that i
 - Frontend: `dsh-ai-brain-frontend`, based on `df8b0f8`
 - Backend: `dsh-ai-brain-backend`, based on `22bf891`
 - Verified: 2026-12-21, all suites passing (counts are under [Test commands](#test-commands))
+- E2E updated 2027-01-01 for multi-factor authentication: frontend `feature/mfa-sign-in`, backend `test/e2e-mfa-harness` (the harness on top of `feature/admin-mfa`)
 
 ## Architecture
 
@@ -92,10 +93,11 @@ Permission codes are checked on the server (`require_permission`), and the role-
 
 | Role | Permissions |
 |---|---|
-| super_admin | all 11 |
+| super_admin | all 14 |
 | owner | everything except `system.manage` |
-| admin | `users.*`, `roles.read`, `knowledge.read`, `knowledge.manage`, `agents.manage` |
-| member, coach | `knowledge.read` |
+| admin | `users.*` except `users.mfa_reset`, `roles.read`, `knowledge.read`, `knowledge.manage`, `agents.manage`, `conversations.use` |
+| member | `knowledge.read`, `conversations.use` |
+| coach | `knowledge.read` |
 
 Tested matrix (backend and E2E). Anonymous requests get `401` on every endpoint below.
 
@@ -134,12 +136,14 @@ Rules:
 
 - **Neon is never used.** In development, the backend `.env` sets `DATABASE_URL` to Neon. The backend tests (`tests/conftest.py`) and the E2E server (`scripts/e2e_server.py`) both ignore it. They build a URL that points to `127.0.0.1` and refuse to run unless the database name ends with `_test` (or `_e2e_test` for E2E).
 - E2E uses its own database, `dsh_ai_brain_e2e_test`, separate from the pytest database. It is dropped and recreated, migrated and seeded on every run.
-- The E2E server generates a random `SECRET_KEY` for each run.
+- The E2E server generates a random `SECRET_KEY` and `MFA_ENCRYPTION_KEY` for each run.
+- `super_admin`, `owner` and `admin` must use MFA. `e2e/global-setup.ts` sets it up for the seeded super admin and passes only its access token to the tests, in the process environment. Each test that signs in as one of these roles creates its own account (`createAccount` in `e2e/fixtures.ts`), so no test shares an authenticator with another. `e2e/totp.ts` plays the authenticator app.
 - The seeded accounts (`e2e.<role>@example.com`, plus `e2e.disabled@…` and `e2e.ratelimit@…`) share a test-only password defined in `e2e/fixtures.ts`. They exist only in the throwaway local database. No test depends on a personal account.
 
 ### Prerequisites
 
-- The backend repository next to this one (`../DSH-AI-BRAIN-BACKEND`) with its `venv`, or set `E2E_BACKEND_DIR` and `E2E_BACKEND_PYTHON`.
+- The backend repository next to this one (`../DSH-AI-BRAIN-BACKEND`) with its `venv`, or set `E2E_BACKEND_DIR` and `E2E_BACKEND_PYTHON`. The checked-out backend must contain both MFA and `scripts/e2e_server.py`: until they are merged, that is the branch `test/e2e-mfa-harness`.
+- A backend folder without its own `.env` (a git worktree, for example) also needs `E2E_DATABASE_URL`, pointing to `127.0.0.1` and a database name that ends with `_e2e_test`. That database is dropped and recreated.
 - Local PostgreSQL and Qdrant running: `docker compose up -d` in the backend.
 - Google Chrome installed, or set `E2E_BROWSER_CHANNEL` (for example `msedge`).
 
@@ -149,9 +153,11 @@ Rules:
 |---|---|---|---|
 | 1. Frontend unit (mocked backend) | `npm test` | frontend | 55 tests, 8 files |
 | 2. Backend (local `*_test` database) | `REQUIRE_SERVICES=1 pytest tests/integration/test_auth.py tests/integration/test_users_api.py tests/unit/test_security.py tests/integration/test_auth_frontend_contract.py` | backend | 111 tests (72 existing + 39 new) |
-| 3. End-to-end (real frontend, real backend) | `npm run test:e2e` | frontend | 34 tests |
+| 3. End-to-end (real frontend, real backend) | `npm run test:e2e` | frontend | 45 tests (34 + 11 for MFA) |
 
 `npm run test:e2e` starts both servers itself, on ports 8011 and 5174, so it can run alongside `npm run dev`. It stops them when it finishes. The suite is deterministic: it ran twice in a row with every test passing.
+
+The level 1 and 2 counts are from 2026-12-21. The level 2 contract tests (`test_auth_frontend_contract.py`) are only on the backend branch `test/auth-frontend-integration` and have not been updated for MFA.
 
 ### Coverage map
 
@@ -165,6 +171,7 @@ Rules:
 | Logout, then protected access | ✓ | ✓ | ✓ |
 | Profile: data, loading, error, missing data, expiry while viewing | ✓ | ✓ (`/me` shape) | ✓ |
 | RBAC: all 5 roles, 401 and 403, escalation, user-id manipulation | ✓ (guard) | ✓ | ✓ |
+| MFA: first set-up, code, recovery code, replay, attempt limits, self-service, administrative reset, promotion | ✓ | ✓ | ✓ |
 | Cookie attributes, no tokens in storage or logs | ✓ | ✓ | ✓ |
 | CORS rejection, CSRF, tampered tokens, session fixation | — | ✓ | ✓ (except fixation) |
 
