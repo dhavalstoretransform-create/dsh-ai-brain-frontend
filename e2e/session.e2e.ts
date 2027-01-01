@@ -45,7 +45,8 @@ test.describe('authentication journey', () => {
     const cookieBefore = await refreshCookieValue(page)
     const responses: { url: string; status: number }[] = []
     page.on('response', (r) => {
-      if (r.url().startsWith(`${API_V1}/auth/`)) responses.push({ url: r.url().replace(API_V1, ''), status: r.status() })
+      // The profile page also reads /auth/mfa; whether that lands before or after the refresh varies.
+      if (r.url().startsWith(`${API_V1}/auth/`) && r.url() !== `${API_V1}/auth/mfa`) responses.push({ url: r.url().replace(API_V1, ''), status: r.status() })
     })
 
     // 8-9. Navigating to the profile again: 401 -> one refresh (rotation) -> retry succeeds.
@@ -207,11 +208,14 @@ test.describe('session restoration', () => {
 
     await context.setOffline(true)
     await page.getByRole('navigation', { name: 'Account' }).getByRole('link', { name: firstName('member') }).click()
-    await expect(page.getByRole('alert')).toHaveText(/Cannot reach the server/)
+    // The profile and the multi-factor card load separately: each explains itself and can be retried.
+    await expect(page.getByRole('alert')).toHaveText([/Cannot reach the server/, /Cannot reach the server/])
 
     await context.setOffline(false)
-    await page.getByRole('button', { name: 'Try again' }).click()
+    await page.getByRole('button', { name: 'Try again' }).first().click()
     await expect(page.getByRole('heading', { name: 'Member Tester' })).toBeVisible()
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('region', { name: 'Multi-factor authentication' }).getByText('Off')).toBeVisible()
   })
 
   test('replaying a rotated refresh token ends the session everywhere', async ({ page, playwright }) => {

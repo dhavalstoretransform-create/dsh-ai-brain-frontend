@@ -31,25 +31,16 @@ The screens are in `src/features/authentication/mfa/`; the session rules are in 
 |---|---|
 | `npm test` | 535 passed (479 existing, unmodified; 56 new) |
 | `npm run lint`, `npm run typecheck`, `npm run build` | Clean |
+| `npm run test:e2e` (Playwright, real MFA backend) | 45 passed, twice in a row (34 existing, adapted; 11 new) |
 | Manual script: Chrome against the real MFA backend, on a throwaway local database | 27 of 27 checks passed |
 
-The Chrome script is not part of this repository.
+The manual script is not part of this repository. The Playwright suite was updated after the first commit of this phase; see [Authentication integration testing](../integration/AUTHENTICATION_INTEGRATION_TESTING.md).
 
 ## Known limitations
 
-### The Playwright suite has not been run or updated for MFA
-
-`npm run test:e2e` was **not run** in this phase, and no MFA journey was added to it. It cannot pass unchanged against the MFA backend:
-
-- The suite signs in as `super_admin`, `owner` and `admin` with a password only (`signIn`, `signInAndCaptureToken` and `apiLogin` in `e2e/fixtures.ts`). Those roles now get a set-up challenge instead of a session.
-- The backend harness it starts, `scripts/e2e_server.py`, is not on `feature/admin-mfa`; it exists only on the backend branch `test/auth-frontend-integration`. It also sets no `MFA_ENCRYPTION_KEY`, without which the backend answers 503 `mfa_unavailable` to accounts that need MFA.
-- `ROLE_PERMISSIONS` in `e2e/fixtures.ts` predates `users.mfa_reset` and other newer permissions.
-
-**Before relying on this suite:** bring the harness onto the MFA backend with a test-only key generated for each run, teach the fixtures to enroll and answer with a code, update the expected permissions, and add the MFA journeys.
-
-### Other limitations
-
-- Changing the authenticator app, turning MFA off and the rate-limit message are covered by automated tests with a simulated network, not in Chrome.
+- The Playwright suite checks that the QR code is shown but sets up the account with the manual key. Reading the QR code back was done only in the manual Chrome script.
+- The Playwright suite needs a backend with both MFA and the test harness. Until they are merged, that is the backend branch `test/e2e-mfa-harness`.
+- The expiry of a challenge after its time limit is covered with a simulated network only; the suite covers a challenge that is used up.
 - If the user leaves the recovery-code screen early, those codes cannot be shown again. New ones are available from the profile page.
 - After an administrative reset, the password alone is enough until that user sets MFA up again. The confirmation dialog says so.
 - The main bundle grew from 484 KB to 512 KB, just over Vite's 500 KB warning level.

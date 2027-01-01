@@ -18,6 +18,7 @@ const backendPython =
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.e2e.ts',
+  globalSetup: './e2e/global-setup.ts',
   // One shared database and rate limiter: run tests one at a time, in order.
   workers: 1,
   fullyParallel: false,
